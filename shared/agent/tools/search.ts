@@ -7,7 +7,7 @@ import {
   type DefinitionKind,
 } from "./editing/languages";
 import { resolveInside } from "./editing/paths";
-import { defineTool, stringEnum, Type } from "./tools";
+import { defineTool, stringEnum, Type } from "../core/tool";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;

@@ -1,5 +1,5 @@
-import { toToolResult } from "./agent/tools";
-import type { AnyTool, ToolResult } from "./agent/types";
+import { toToolResult } from "./agent/core/tool";
+import type { AnyTool, ToolResult } from "./agent/core/types";
 
 export type TestToolResult = {
   result: ToolResult;

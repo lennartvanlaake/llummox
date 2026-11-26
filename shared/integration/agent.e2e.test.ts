@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { createReActAgent } from "../agent/agent";
-import { LlamaClient } from "../agent/llama";
-import { structured } from "../agent/structured";
-import { defineTool, Type } from "../agent/tools";
+import { createReActAgent } from "../agent/core/agent";
+import { LlamaClient } from "../agent/core/llama";
+import { structured } from "../agent/core/structured";
+import { defineTool, Type } from "../agent/core/tool";
 
 const client = new LlamaClient({
   timeoutMs: 5 * 60_000,

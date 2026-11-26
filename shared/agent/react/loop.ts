@@ -1,23 +1,13 @@
-import { logMessage, logToolCall, logger } from "./logging";
-import { toOpenAiTool, toToolResult, validateSchema } from "./tools";
+import { MaxStepsError } from "../core/loop";
+import type { AgentLoop, LoopContext } from "../core/loop";
+import { logMessage, logToolCall, logger } from "../core/logging";
+import { toOpenAiTool, toToolResult, validateSchema } from "../core/tool";
 import type {
-  AgentLoop,
   AgentRunResult,
   AnyTool,
   ChatMessage,
-  LoopContext,
   ToolCall,
-} from "./types";
-
-export class MaxStepsError extends Error {
-  constructor(
-    readonly steps: number,
-    readonly messages: ChatMessage[],
-  ) {
-    super(`Agent exceeded maxSteps (${steps})`);
-    this.name = "MaxStepsError";
-  }
-}
+} from "../core/types";
 
 /**
  * Native OpenAI tool-calling loop. The loop is a plain function so callers can

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { defineTool, toToolResult, Type } from "./agent/tools";
+import { defineTool, toToolResult, Type } from "./agent/core/tool";
 import { invokeTool } from "./testing";
 
 // ponytail: smallest runnable check — fails if return/onUpdate break.

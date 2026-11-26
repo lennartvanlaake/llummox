@@ -6,7 +6,12 @@ import {
   workOnPlan,
 } from "../todos/agents";
 import { initRagTool } from "../rag/tools";
-import { builtinTools, readTool, searchTool } from "../shared/agent/builtin";
+import {
+  applyTool,
+  bashTool,
+  readTool,
+  searchTool,
+} from "../shared/agent/tools";
 import { setupDatabase as setupRagDb } from "../rag/db";
 import { setupDatabase as setupTodosDb } from "../todos/db";
 import { scoutSchema } from "./schemas";
@@ -36,7 +41,7 @@ export async function plan(state: MainStateTypeOut) {
     cwd: state.projectDir,
     worker:
     {
-      tools: [ragTool, ...builtinTools],
+      tools: [ragTool, applyTool, bashTool, readTool, searchTool],
       cwd: state.projectDir,
       systemPromptAppend: `You are an expert web developer. Prefer apply with replace_definition or replace over overwrite. Use read mode="filtered_html" to inspect large HTML files. The directory tree looks like this: ${tree}.`,
     },

@@ -34,8 +34,11 @@ export function stringEnum<const Values extends readonly string[]>(
  */
 export function defineTool<Params extends TSchema>(definition: {
   name: string;
+  jsName?: string;
   description: string;
   parameters: Params;
+  returns?: TSchema;
+  examples?: string[];
   execute: (
     args: Static<Params>,
     context: ToolContext,
@@ -43,6 +46,9 @@ export function defineTool<Params extends TSchema>(definition: {
 }): Tool<Params> {
   if (!definition.name.trim()) {
     throw new Error("Tool name is required");
+  }
+  if (definition.jsName && !/^[A-Za-z_$][\w$]*$/.test(definition.jsName)) {
+    throw new Error(`Invalid tool jsName: ${definition.jsName}`);
   }
   return definition;
 }

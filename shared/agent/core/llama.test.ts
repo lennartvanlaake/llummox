@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LlamaClient } from "./llama";
-import { jsonResponse } from "./testHelpers";
+import { jsonResponse } from "../testHelpers";
 
 describe("LlamaClient", () => {
   test("auto-detects the model and sends a chat completion", async () => {

@@ -1,8 +1,8 @@
 import { logMessage } from "./logging";
-import { reactLoop } from "./react";
+import { reactLoop } from "../react/loop";
+import type { AgentLoop } from "./loop";
 import type {
   Agent,
-  AgentLoop,
   AgentRunResult,
   AnyTool,
   ChatClient,

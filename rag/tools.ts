@@ -4,7 +4,7 @@ import {
   stringEnum,
   toToolResult,
   Type,
-} from "../shared/agent/tools";
+} from "../shared/agent/core/tool";
 import { setupDatabase } from "./db";
 import { addDirectoryToRag } from "./add_to_rag";
 

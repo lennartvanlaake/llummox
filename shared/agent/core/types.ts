@@ -103,8 +103,14 @@ export type ToolContext = {
 
 export type Tool<Params extends TSchema = TSchema> = {
   name: string;
+  /** Optional JS identifier used by the code-act REPL. Defaults to a camelCase form of name. */
+  jsName?: string;
   description: string;
   parameters: Params;
+  /** Documentation-only return schema for code-act prompts. */
+  returns?: TSchema;
+  /** Optional copy-paste examples for code-act prompts. */
+  examples?: string[];
   execute: (
     args: Static<Params>,
     context: ToolContext,
@@ -113,11 +119,26 @@ export type Tool<Params extends TSchema = TSchema> = {
 
 export type AnyTool = Tool<any>;
 
+export type CodeBlock = {
+  language: "js" | "ts";
+  code: string;
+};
+
+export type CodeExecutionResult = {
+  code: string;
+  value?: unknown;
+  stdout: string;
+  error?: string;
+  durationMs: number;
+};
+
 export type StepInfo = {
   step: number;
   messages: ChatMessage[];
   response: ChatCompletionResponse;
-  toolCalls: ToolCall[];
+  toolCalls?: ToolCall[];
+  codeBlocks?: CodeBlock[];
+  results?: CodeExecutionResult[];
 };
 
 export type OnStep = (info: StepInfo) => void | Promise<void>;
@@ -141,15 +162,4 @@ export interface Agent {
   dispose(): void;
 }
 
-export type LoopContext = {
-  client: ChatClient;
-  messages: ChatMessage[];
-  tools: AnyTool[];
-  maxSteps: number;
-  cwd: string;
-  temperature?: number;
-  maxTokens?: number;
-  onStep?: OnStep;
-};
 
-export type AgentLoop = (context: LoopContext) => Promise<AgentRunResult>;

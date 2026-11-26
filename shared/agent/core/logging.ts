@@ -1,4 +1,4 @@
-import { logger } from "../utils";
+import { logger } from "../../utils";
 import type { ChatMessage } from "./types";
 
 export { logger };

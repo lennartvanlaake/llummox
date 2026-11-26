@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createReActAgent } from "./agent";
-import { completion, FakeChatClient } from "./testHelpers";
-import type { AgentLoop } from "./types";
+import { completion, FakeChatClient } from "../testHelpers";
+import type { AgentLoop } from "./loop";
 
 describe("ReActAgent", () => {
   test("keeps history and exposes the last assistant text", async () => {

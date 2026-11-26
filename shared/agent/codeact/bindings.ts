@@ -1,0 +1,268 @@
+import { toToolResult, validateSchema } from "../core/tool";
+import type { AnyTool, ToolOutput, ToolResult } from "../core/types";
+import { closestName, normalizeKey, toJsName, uniqueJsName } from "./names";
+import type { CodeActHooks } from "./types";
+
+export class ToolCallError extends Error {
+  constructor(
+    readonly tool: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ToolCallError";
+  }
+}
+
+/** Thrown by a tool wrapper after a tool calls `ctx.stop()`. */
+export class StopRun extends Error {
+  constructor(readonly value?: unknown) {
+    super("Tool requested stop");
+    this.name = "StopRun";
+  }
+}
+
+export type ToolRuntime = {
+  cwd: string;
+  stopped: boolean;
+  stop(): void;
+};
+
+export type BoundTool = {
+  tool: AnyTool;
+  originalName: string;
+  jsName: string;
+  call: (...args: unknown[]) => unknown;
+};
+
+export type BindingSet = {
+  tools: BoundTool[];
+  direct: Record<string, (...args: unknown[]) => unknown>;
+  namespace: Record<string, (...args: unknown[]) => unknown>;
+  runtime: ToolRuntime;
+};
+
+const SPECIAL_KEYS = new Set([
+  "then",
+  "catch",
+  "finally",
+  "toJSON",
+  "inspect",
+  "toString",
+  "valueOf",
+  "hasOwnProperty",
+  "isPrototypeOf",
+  "propertyIsEnumerable",
+  "toLocaleString",
+  "constructor",
+  "prototype",
+  "__proto__",
+]);
+
+/**
+ * Wrap tools as plain JS functions. Calls are validated, logged through hooks,
+ * and return the tool's raw value (objects stay objects).
+ */
+export function bindTools(
+  tools: AnyTool[],
+  options: { cwd: string; hooks?: CodeActHooks },
+): BindingSet {
+  const hooks = options.hooks ?? {};
+  const runtime: ToolRuntime = {
+    cwd: options.cwd,
+    stopped: false,
+    stop() {
+      runtime.stopped = true;
+    },
+  };
+
+  const used = new Set<string>();
+  const bound: BoundTool[] = tools.map((tool) => {
+    const jsName = uniqueJsName(tool.jsName ?? toJsName(tool.name), used);
+    return {
+      tool,
+      originalName: tool.name,
+      jsName,
+      call: makeCall(tool, jsName, runtime, hooks),
+    };
+  });
+
+  const direct: Record<string, (...args: unknown[]) => unknown> = {};
+  for (const item of bound) {
+    direct[item.jsName] = item.call;
+  }
+
+  return { tools: bound, direct, namespace: makeNamespace(bound), runtime };
+}
+
+function makeCall(
+  tool: AnyTool,
+  jsName: string,
+  runtime: ToolRuntime,
+  hooks: CodeActHooks,
+): (...args: unknown[]) => unknown {
+  return (...args: unknown[]) => {
+    const params = args.length === 0 ? {} : args[0];
+    const started = performance.now();
+    const event = { name: tool.name, jsName, args: params };
+
+    return after(hooks.onToolCall?.(event), () => {
+      const validation = validateSchema(tool.parameters, params);
+      if (!validation.valid) {
+        throw new ToolCallError(
+          tool.name,
+          `${tool.name}: ${validation.errors.join("; ")}`,
+        );
+      }
+
+      let output: ToolOutput | Promise<ToolOutput>;
+      try {
+        output = tool.execute(params as never, {
+          cwd: runtime.cwd,
+          stop: runtime.stop,
+          onUpdate: (result) => hooks.onToolUpdate?.({ ...event, result }),
+        });
+      } catch (error) {
+        throw reportError(error, tool, event, started, hooks);
+      }
+
+      return after(
+        output,
+        (raw) => {
+          const result = toToolResult(raw);
+          return after(
+            hooks.onToolResult?.({
+              ...event,
+              result,
+              durationMs: performance.now() - started,
+            }),
+            () => {
+              if (result.isError) {
+                throw new ToolCallError(tool.name, result.content);
+              }
+              const value = unwrapToolOutput(raw, result);
+              if (runtime.stopped) {
+                throw new StopRun(value);
+              }
+              return value;
+            },
+          );
+        },
+        (error) => {
+          throw reportError(error, tool, event, started, hooks);
+        },
+      );
+    });
+  };
+}
+
+function makeNamespace(
+  bound: BoundTool[],
+): Record<string, (...args: unknown[]) => unknown> {
+  const exact = new Map(bound.map((item) => [item.jsName, item]));
+  const normalized = new Map<string, BoundTool>();
+  for (const item of bound) {
+    normalized.set(normalizeKey(item.originalName), item);
+    normalized.set(normalizeKey(item.jsName), item);
+  }
+
+  return new Proxy(
+    {},
+    {
+      get(_target, property) {
+        if (typeof property !== "string") {
+          return undefined;
+        }
+        if (SPECIAL_KEYS.has(property)) {
+          return undefined;
+        }
+
+        const item =
+          exact.get(property) ?? normalized.get(normalizeKey(property));
+        if (item) {
+          return item.call;
+        }
+
+        const suggestion = closestName(
+          property,
+          bound.flatMap((entry) => [entry.jsName, entry.originalName]),
+        );
+        const available = bound.map((entry) => entry.jsName).join(", ");
+        throw new Error(
+          `Unknown tool "${property}".${suggestion ? ` Did you mean "${suggestion}"?` : ""} Available: ${available}`,
+        );
+      },
+      has(_target, property) {
+        if (typeof property !== "string") {
+          return false;
+        }
+        return exact.has(property) || normalized.has(normalizeKey(property));
+      },
+      ownKeys() {
+        return bound.map((entry) => entry.jsName);
+      },
+      getOwnPropertyDescriptor() {
+        return { enumerable: true, configurable: true };
+      },
+    },
+  ) as Record<string, (...args: unknown[]) => unknown>;
+}
+
+function after<T, R>(
+  value: T | Promise<T>,
+  next: (value: T) => R,
+  onError?: (error: unknown) => never,
+): R | Promise<R> {
+  if (isPromise(value)) {
+    return value.then(next, (error) => {
+      if (onError) {
+        onError(error);
+      }
+      throw error;
+    });
+  }
+  return next(value);
+}
+
+function isPromise<T = unknown>(value: unknown): value is Promise<T> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Promise<T>).then === "function"
+  );
+}
+
+function reportError(
+  error: unknown,
+  tool: AnyTool,
+  event: { name: string; jsName: string; args: unknown },
+  started: number,
+  hooks: CodeActHooks,
+): ToolCallError {
+  const reported = error instanceof Error ? error : new Error(String(error));
+  hooks.onToolError?.({
+    ...event,
+    error: reported,
+    durationMs: performance.now() - started,
+  });
+
+  if (error instanceof ToolCallError) {
+    return error;
+  }
+  return new ToolCallError(tool.name, `${tool.name}: ${reported.message}`);
+}
+
+function unwrapToolOutput(value: ToolOutput, result: ToolResult): unknown {
+  if (isToolResult(value)) {
+    return result.details ?? result.content;
+  }
+  return value;
+}
+
+function isToolResult(value: unknown): value is ToolResult {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "content" in value &&
+    typeof (value as ToolResult).content === "string"
+  );
+}

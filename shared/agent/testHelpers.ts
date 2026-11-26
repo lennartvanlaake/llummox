@@ -1,10 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   ChatClient,
   ChatCompletionResponse,
   ChatMessage,
   ChatOptions,
   ToolCall,
-} from "./types";
+} from "./core/types";
 
 export function completion(
   content: string | null,
@@ -53,4 +56,12 @@ export class FakeChatClient implements ChatClient {
     }
     return response;
   }
+}
+
+export async function makeTempDir(prefix = "agent-test-"): Promise<string> {
+  return mkdtemp(join(tmpdir(), prefix));
+}
+
+export async function removeTempDir(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
 }

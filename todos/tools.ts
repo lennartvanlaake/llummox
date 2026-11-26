@@ -6,8 +6,8 @@ import {
   stringEnum,
   toToolResult,
   Type,
-} from "../shared/agent/tools";
-import { parseTsSchema } from "../shared/agent/schema";
+} from "../shared/agent/core/tool";
+import { parseTsSchema } from "../shared/agent/core/schema";
 import { logger } from "../shared/utils";
 import { run as runJq } from "@gabrielbryk/jq-ts";
 import { compileSchema } from "json-schema-library";

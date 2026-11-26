@@ -1,5 +1,5 @@
 import { logMessage } from "./logging";
-import { toJsonSchema, validateSchema } from "./tools";
+import { toJsonSchema, validateSchema } from "./tool";
 import type {
   ChatClient,
   ChatCompletionResponse,

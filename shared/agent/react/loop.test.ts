@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { reactLoop } from "./react";
-import { completion, FakeChatClient } from "./testHelpers";
-import { defineTool, Type } from "./tools";
-import type { ChatMessage, ToolCall } from "./types";
+import { reactLoop } from "./loop";
+import { completion, FakeChatClient } from "../testHelpers";
+import { defineTool, Type } from "../core/tool";
+import type { ChatMessage, ToolCall } from "../core/types";
 
 const addTool = defineTool({
   name: "add",

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { sandboxCommand } from "../../sandbox/sandbox";
+import { defineTool, stringEnum, Type } from "../core/tool";
 import { splitLines } from "./editing/apply";
 import {
   formatMatchFailure,
@@ -7,13 +7,7 @@ import {
   requireParsedScript,
 } from "./editing/definitions";
 import { resolveInside } from "./editing/paths";
-import { applyTool } from "./editing/tool";
 import { readFilteredHtmlFile } from "./html";
-import { searchTool } from "./search";
-import { defineTool, stringEnum, Type } from "./tools";
-import type { AnyTool } from "./types";
-
-export { applyTool, searchTool };
 
 export const readTool = defineTool({
   name: "read",
@@ -106,28 +100,9 @@ export const readTool = defineTool({
   },
 });
 
-export const bashTool = defineTool({
-  name: "bash",
-  description: "Run a shell command in the sandboxed cwd.",
-  parameters: Type.Object({
-    command: Type.String({ description: "Command to run." }),
-  }),
-  execute: async (params, ctx) => {
-    return sandboxCommand(ctx.cwd, params.command);
-  },
-});
-
 function formatNumberedLines(lines: string[], start: number, end: number): string {
   return lines
     .slice(start - 1, end)
     .map((line, index) => `${start + index}\t${line}`)
     .join("\n");
 }
-
-export const builtinTools: AnyTool[] = [
-  readTool,
-  applyTool,
-  searchTool,
-  bashTool,
-];
-

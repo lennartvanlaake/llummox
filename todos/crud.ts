@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from "bun";
-import { parseTsSchema } from "../shared/agent/schema.ts";
+import { parseTsSchema } from "../shared/agent/core/schema.ts";
 import { TaskStatus } from "./constants.ts";
 import { all, get } from "./db.ts";
 import type {

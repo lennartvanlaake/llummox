@@ -9,14 +9,14 @@ import {
 import { logger } from "../shared/utils.ts";
 import { TaskStatus } from "./constants.ts";
 import type { SubtasksRow, TasksRow } from "./types.ts";
-import { createReActAgent } from "../shared/agent/agent";
-import { LlamaClient } from "../shared/agent/llama";
+import { createReActAgent } from "../shared/agent/core/agent";
+import { LlamaClient } from "../shared/agent/core/llama";
 import type {
   Agent,
   AnyTool,
   ChatClient,
   OnStep,
-} from "../shared/agent/types";
+} from "../shared/agent/core/types";
 
 type AgentOptions = {
   cwd: string;

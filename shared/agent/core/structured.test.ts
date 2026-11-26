@@ -4,8 +4,8 @@ import {
   structuredResult,
   StructuredOutputError,
 } from "./structured";
-import { completion, FakeChatClient } from "./testHelpers";
-import { Type } from "./tools";
+import { completion, FakeChatClient } from "../testHelpers";
+import { Type } from "./tool";
 
 const personSchema = Type.Object({
   name: Type.String(),
