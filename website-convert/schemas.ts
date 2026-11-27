@@ -7,13 +7,13 @@ export const scoutSchema = ts`
       // any navigation links in this element
       links: string[]
     }
-    type Template = {
+    type Layout = {
       // must be unique
       name: string,
       navigation: Element | null,
       footer: Element | null,
       otherElements: Element[],
-      // name of tempalte it inherits from. If all pages have the same nav, but only some pages have the same footer, describe nav in "base" and then inheritsFrom: "base" for the pages with same footer
+      // name of layout it inherits from. If all pages share the same nav, but only some share the same footer, describe nav in "base" and use inheritsFrom: "base" for the pages with the same footer.
       inheritsFrom: string | null
     }
     type StructureProperty = {
@@ -30,15 +30,15 @@ export const scoutSchema = ts`
       url: string,
       // keep it short
       description: string,
-      // true if all non-template elements can be described as md - simple page with content in central column. false if that is not the case: pages with repeating structures (grids of persons, lists of files, picture galaries etc)
+      // true if all non-layout elements can be described as md - simple page with content in central column. false if that is not the case: pages with repeating structures (grids of persons, lists of files, picture galaries etc)
       couldBeMarkdown: boolean,
-      // refers to name of Template which is applicable to page
-      templateName: string | null,
-      // refers to name of Structure that is applicable on page. If structure = person, and this is a 'team' page with person cards, this should be ["person"]. Should always be [] when couldBeMarkdow is true.
+      // refers to the Layout applicable to this page
+      layoutName: string | null,
+      // refers to the name of a Structure applicable to this page. If structure = person, and this is a 'team' page with person cards, this should be ["person"]. Should always be [] when couldBeMarkdown is true.
       structures: string[]
     }
     type Schema = {
-	templates: Template[],
+	layouts: Layout[],
 	structures: Structure[],
  	pages: Page[]
     }

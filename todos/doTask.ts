@@ -4,7 +4,7 @@ import { parseTsSchema } from "../shared/agent/core/schema";
 import { structured } from "../shared/agent/core/structured";
 import { stringEnum, Type } from "../shared/agent/core/tool";
 import type { AnyTool, ChatClient } from "../shared/agent/core/types";
-import { SubtaskStatus, TaskStatus } from "../todos/constants";
+import { SubtaskStatus, TaskStatus } from "./constants";
 import {
   createTask,
   getNextSubtask,
@@ -19,12 +19,12 @@ import {
   reopenPendingSubtasks,
   updateSubtask,
   updateTask,
-} from "../todos/crud";
+} from "./crud";
 import {
   renderDecomposerTools,
   renderTodoWorkerTools,
-} from "../todos/tools";
-import type { SubtasksRow, TasksRow } from "../todos/types";
+} from "./tools";
+import type { SubtasksRow, TasksRow } from "./types";
 
 export type AgentOptions = {
   cwd?: string;
@@ -71,8 +71,8 @@ export type TaskConfig = {
   input?: unknown;
   /** TS schema for the merged task data. */
   schema: string;
-  cwd: string;
-  worker: AgentOptions;
+  cwd?: string;
+  worker?: AgentOptions;
   decomposer?: AgentOptions;
   merger?: AgentOptions;
   checks?: TaskCheck[];
@@ -84,6 +84,55 @@ export type TaskConfig = {
   inputMaxChars?: number;
   workerData?: (data: unknown, subtask: SubtasksRow) => unknown;
 };
+
+type ResolvedTaskConfig = TaskConfig & {
+  cwd: string;
+  worker: AgentOptions;
+  decomposer: AgentOptions;
+  merger: AgentOptions;
+  checks: TaskCheck[];
+  maxSubtasks: number;
+  maxReplans: number;
+  replanEvery: number;
+  inputMaxChars: number;
+};
+
+export type TaskSpec = Omit<TaskConfig, "client">;
+
+export type TaskRunnerDefaults = Partial<
+  Omit<TaskConfig, "client" | "prompt" | "schema">
+>;
+
+function resolveTaskConfig(config: TaskConfig): ResolvedTaskConfig {
+  return {
+    ...config,
+    cwd: config.cwd ?? config.worker?.cwd ?? process.cwd(),
+    worker: config.worker ?? {},
+    decomposer: config.decomposer ?? {},
+    merger: config.merger ?? {},
+    checks: config.checks ?? [],
+    maxSubtasks: config.maxSubtasks ?? 40,
+    maxReplans: config.maxReplans ?? 6,
+    replanEvery: config.replanEvery ?? 6,
+    inputMaxChars: config.inputMaxChars ?? 20_000,
+  };
+}
+
+export function createTaskRunner(
+  client: ChatClient,
+  defaults: TaskRunnerDefaults = {},
+) {
+  return (spec: TaskSpec) =>
+    doTask({
+      ...defaults,
+      ...spec,
+      client,
+      worker: { ...defaults.worker, ...spec.worker },
+      decomposer: { ...defaults.decomposer, ...spec.decomposer },
+      merger: { ...defaults.merger, ...spec.merger },
+      checks: spec.checks ?? defaults.checks,
+    });
+}
 
 export type TaskOutput = {
   taskId: string;
@@ -150,7 +199,7 @@ function json(value: unknown, max = 8000) {
   return truncate(JSON.stringify(value ?? null, null, 2), max);
 }
 
-function dataView(config: TaskConfig, data: unknown, subtask: SubtasksRow) {
+function dataView(config: ResolvedTaskConfig, data: unknown, subtask: SubtasksRow) {
   return config.workerData ? config.workerData(data, subtask) : data;
 }
 
@@ -203,7 +252,7 @@ function taskOutput(taskId: string): TaskOutput {
 
 async function recordAndRunCheck(
   task: TasksRow,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
   check: TaskCheck,
   subtask?: SubtasksRow,
 ): Promise<CheckResult> {
@@ -240,7 +289,7 @@ async function recordAndRunCheck(
 async function runSubtaskChecks(
   task: TasksRow,
   subtask: SubtasksRow,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
 ) {
   const checks = (config.checks ?? []).filter(
     (check) =>
@@ -266,7 +315,7 @@ async function runSubtaskChecks(
   }
 }
 
-async function runTaskChecks(task: TasksRow, config: TaskConfig) {
+async function runTaskChecks(task: TasksRow, config: ResolvedTaskConfig) {
   const checks = (config.checks ?? []).filter(
     (check) => check.scope === "task",
   );
@@ -275,7 +324,7 @@ async function runTaskChecks(task: TasksRow, config: TaskConfig) {
   }
 }
 
-function createWorker(taskId: string, subtask: SubtasksRow, config: TaskConfig) {
+function createWorker(taskId: string, subtask: SubtasksRow, config: ResolvedTaskConfig) {
   const workerTools = renderTodoWorkerTools(
     subtask.id,
     subtask.schema ?? undefined,
@@ -298,7 +347,7 @@ function createWorker(taskId: string, subtask: SubtasksRow, config: TaskConfig) 
 async function executeSubtask(
   task: TasksRow,
   subtask: SubtasksRow,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
 ) {
   updateSubtask(subtask.id, {
     status: SubtaskStatus["in-progress"],
@@ -347,7 +396,7 @@ Report your structured result with the result tool. If the subtask is wrong or i
 
 function mechanicalIssues(
   taskId: string,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
   requireProposed: boolean,
 ): PlanIssue[] {
   const all = listSubtasks(taskId);
@@ -442,7 +491,7 @@ function mechanicalIssues(
 
 async function validatePlan(
   task: TasksRow,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
   options: { requireProposed: boolean },
 ): Promise<PlanReview> {
   const mechanical = mechanicalIssues(task.id, config, options.requireProposed);
@@ -510,7 +559,7 @@ Report only real problems.`;
 
 async function runDecomposer(
   task: TasksRow,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
   prompt: string,
 ) {
   const tools = renderDecomposerTools(task.id, { kinds: config.kinds });
@@ -528,7 +577,7 @@ async function runDecomposer(
   return getTask(task.id)!;
 }
 
-function initialPlanPrompt(task: TasksRow, config: TaskConfig) {
+function initialPlanPrompt(task: TasksRow, config: ResolvedTaskConfig) {
   return `TASK GOAL: ${task.prompt}
 TASK INPUT: ${json(task.data, 12000)}
 RESULT SCHEMA:
@@ -545,7 +594,7 @@ For every subtask:
 Do not execute the work. Do not repeat one subtask's job in another.`;
 }
 
-async function planInitialTask(task: TasksRow, config: TaskConfig) {
+async function planInitialTask(task: TasksRow, config: ResolvedTaskConfig) {
   let current = await runDecomposer(task, config, initialPlanPrompt(task, config));
   if (current.status === TaskStatus.blocked) return false;
 
@@ -583,7 +632,7 @@ Update, delete, cancel, or create proposed subtasks. Do not do the work.`,
 
 async function replanTask(
   task: TasksRow,
-  config: TaskConfig,
+  config: ResolvedTaskConfig,
   failed?: SubtasksRow,
 ) {
   reopenPendingSubtasks(task.id);
@@ -645,7 +694,7 @@ Cancel failed/blocked subtasks, create replacements, or call blockTask if the wh
   return true;
 }
 
-async function mergeTaskData(task: TasksRow, config: TaskConfig) {
+async function mergeTaskData(task: TasksRow, config: ResolvedTaskConfig) {
   const subtasks = listSubtasks(task.id);
   const prompt = `Merge the task outputs into one JSON object matching the schema.
 
@@ -678,7 +727,8 @@ Rules:
   return data;
 }
 
-export async function doTask(config: TaskConfig): Promise<TaskOutput> {
+export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
+  const config = resolveTaskConfig(inputConfig);
   const task = createTask({
     prompt: config.prompt,
     data: config.input ?? {},

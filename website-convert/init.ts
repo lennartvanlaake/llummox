@@ -61,7 +61,7 @@ export async function init(inState: MainStateTypeIn): Promise<MainStateTypeOut> 
   if (checkTargetNeedsInit(state)) {
     const targetDir = getBaseTargetDir(state.project, state.projectsBase);
     await $`mkdir -p ${targetDir}`;
-    await $`git clone git@github.com:lennartvanlaake/astro-sveltia-template.git ${targetDir}`;
+    await $`git clone git@github.com:lennartvanlaake/11ty-sveltia-template.git ${targetDir}`;
     state.targetDir = `${targetDir}`;
   }
   await $`cd ${state.targetDir} && git pull origin master`;

@@ -5,9 +5,9 @@ import type {
   ChatMessage,
   ChatOptions,
 } from "../shared/agent/core/types";
-import { getTask, listSubtasks, listTasks } from "../todos/crud";
-import { setupDatabase } from "../todos/db";
-import { doTask, type TaskCheck } from "./doTask";
+import { getTask, listSubtasks, listTasks } from "./crud";
+import { setupDatabase } from "./db";
+import { doTask, createTaskRunner, type TaskCheck } from "./doTask";
 
 const schema = "type Schema = { summary: string }";
 const subtaskSchema = "type Schema = { summary: string }";
@@ -238,5 +238,25 @@ describe("doTask", () => {
     expect(output.blockedReason).toContain("no usable content");
     expect(getTask(output.taskId)?.status).toBe("blocked");
     expect(output.data).toEqual({ source: "index.html" });
+  });
+
+  test("task runner applies generic defaults", async () => {
+    const run = createTaskRunner(new ScriptedClient("happy"), {
+      cwd: "/tmp",
+      maxSubtasks: 4,
+      inputMaxChars: 4000,
+    });
+
+    const output = await run({
+      prompt: "Build one page.",
+      input: { source: "index.html" },
+      schema,
+      kinds: ["page"],
+      checks: [passingTaskCheck],
+      worker: {},
+    });
+
+    expect(output.checksSucceeded).toBe(true);
+    expect(getTask(output.taskId)?.status).toBe("done");
   });
 });

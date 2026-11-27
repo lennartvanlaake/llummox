@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { CheckOutcome, TaskCheck } from "./doTask";
+import type { CheckOutcome, TaskCheck } from "../todos/doTask";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value != null && typeof value === "object" && !Array.isArray(value)
@@ -35,7 +35,7 @@ export const researchPagesCheck: TaskCheck = {
 export const filesReportedCheck: TaskCheck = {
   id: "subtask-files-reported",
   scope: "subtask",
-  kinds: ["page", "content", "config"],
+  kinds: ["page", "post", "author", "layout", "config"],
   run: ({ output }): CheckOutcome => {
     const files = asRecord(output)?.files;
     return Array.isArray(files) && files.length > 0
@@ -81,8 +81,8 @@ async function runCommand(
   }
 }
 
-export const astroBuildCheck: TaskCheck = {
-  id: "astro-build",
+export const eleventyBuildCheck: TaskCheck = {
+  id: "eleventy-build",
   scope: "task",
   run: async ({ cwd }) => {
     if (!existsSync(join(cwd, "package.json"))) {
@@ -97,6 +97,30 @@ export const astroBuildCheck: TaskCheck = {
       if (!installed.passed) return installed;
     }
 
-    return runCommand(["bun", "run", "build"], cwd, 240_000);
+    const build = await runCommand(["bun", "run", "build"], cwd, 240_000);
+    if (!build.passed) return build;
+
+    const typecheck = await runCommand(
+      ["bun", "run", "typecheck"],
+      cwd,
+      240_000,
+    );
+    if (!typecheck.passed) return typecheck;
+
+    const missing = [
+      join("_site", "index.html"),
+      join("_site", "admin", "config.yml"),
+    ].filter((path) => !existsSync(join(cwd, path)));
+    if (missing.length > 0) {
+      return {
+        passed: false,
+        details: `Build passed but expected output is missing: ${missing.join(", ")}`,
+      };
+    }
+
+    return {
+      passed: true,
+      details: "Eleventy build, typecheck and expected output passed.",
+    };
   },
 };
