@@ -9,6 +9,7 @@ function statusVariant(status: string): BadgeVariant {
     case "in-progress":
       return "warning";
     case "blocked":
+    case "failed":
       return "danger";
     default:
       return "secondary";

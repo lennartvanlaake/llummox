@@ -11,7 +11,9 @@ type SubtaskSeed = {
   description: string;
   status: TaskStatusType;
   schema?: string;
-  result?: string;
+  kind?: string;
+  output?: unknown;
+  error?: string;
 };
 
 type TaskSeed = {
@@ -22,7 +24,7 @@ type TaskSeed = {
   subtasks: SubtaskSeed[];
 };
 
-const json = (value: unknown) => JSON.stringify(value, null, 2);
+const json = (value: unknown) => value;
 
 const seeds: TaskSeed[] = [
   {
@@ -38,7 +40,7 @@ const seeds: TaskSeed[] = [
           "Group subtasks by status lane, keep subtask order stable, and sort tasks newest first.",
         status: "done",
         schema: "type Schema = { tasks: number; lanes: number }",
-        result: json({ tasks: 7, lanes: 4 }),
+        output: json({ tasks: 7, lanes: 4 }),
       },
       {
         title: "Add Hono routes",
@@ -62,7 +64,7 @@ const seeds: TaskSeed[] = [
         title: "Add auth",
         description: "Gate the board behind a local token.",
         status: "blocked",
-        result:
+        error:
           "Blocked: auth is out of scope for the read-only first iteration.",
       },
     ],
@@ -78,13 +80,13 @@ const seeds: TaskSeed[] = [
         title: "Run SQL migrations",
         description: "Apply the checked-in migrations to the fresh DB.",
         status: "done",
-        result: json({ ok: true }),
+        output: json({ ok: true }),
       },
       {
         title: "Verify foreign keys",
         description: "Confirm PRAGMA foreign_keys is enabled after migration.",
         status: "done",
-        result: json({ foreignKeys: 1 }),
+        output: json({ foreignKeys: 1 }),
       },
       {
         title: "Seed sample rows",
@@ -105,7 +107,7 @@ const seeds: TaskSeed[] = [
         description:
           "Run the worker against a stopped model server and capture the failure.",
         status: "blocked",
-        result:
+        error:
           "Blocked: the local model server is not available in this fixture.",
       },
       {
@@ -134,7 +136,7 @@ const seeds: TaskSeed[] = [
         description:
           "Review the manager prompt for ambiguity and duplicated instructions.",
         status: "done",
-        result: json({
+        output: json({
           findings: [
             "The prompt repeats the delegation rule twice.",
             "Subtasks often omit acceptance criteria.",
@@ -183,7 +185,7 @@ const seeds: TaskSeed[] = [
         title: "Keep the favicon",
         description: "Decide whether to keep the old favicon asset.",
         status: "done",
-        result: json({ kept: false }),
+        output: json({ kept: false }),
       },
     ],
   },
@@ -235,10 +237,15 @@ export async function seedFixtures() {
       });
       subtaskCount++;
 
-      if (subtaskSpec.status !== "todo" || subtaskSpec.result !== undefined) {
+      if (
+        subtaskSpec.status !== "todo" ||
+        subtaskSpec.output !== undefined ||
+        subtaskSpec.error !== undefined
+      ) {
         await updateSubtask(subtask.id, {
           status: subtaskSpec.status,
-          result: subtaskSpec.result,
+          output: subtaskSpec.output,
+          error: subtaskSpec.error,
         });
       }
     }

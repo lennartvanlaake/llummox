@@ -1,6 +1,10 @@
 import type { SubtasksRow } from "../../types.ts";
 import { StatusBadge } from "./status-badge.tsx";
 
+function pretty(value: unknown) {
+  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
 export function SubtaskCard({ subtask }: { subtask: SubtasksRow }) {
   return (
     <details className="subtask" data-fold={`subtask:${subtask.id}`}>
@@ -14,6 +18,14 @@ export function SubtaskCard({ subtask }: { subtask: SubtasksRow }) {
       <div className="subtask-body">
         <h4>Description</h4>
         <p className="pre-wrap">{subtask.description}</p>
+        {subtask.kind ? (
+          <>
+            <h4>Kind</h4>
+            <p>
+              <code>{subtask.kind}</code>
+            </p>
+          </>
+        ) : null}
         {subtask.schema ? (
           <>
             <h4>Schema</h4>
@@ -22,14 +34,28 @@ export function SubtaskCard({ subtask }: { subtask: SubtasksRow }) {
             </pre>
           </>
         ) : null}
-        <h4>Result</h4>
-        {subtask.result ? (
+        {subtask.input != null ? (
+          <>
+            <h4>Input</h4>
+            <pre>
+              <code>{pretty(subtask.input)}</code>
+            </pre>
+          </>
+        ) : null}
+        <h4>Output</h4>
+        {subtask.output != null ? (
           <pre>
-            <code>{subtask.result}</code>
+            <code>{pretty(subtask.output)}</code>
           </pre>
         ) : (
-          <p className="muted">No result yet.</p>
+          <p className="muted">No output yet.</p>
         )}
+        {subtask.error ? (
+          <>
+            <h4>Error</h4>
+            <p className="pre-wrap">{subtask.error}</p>
+          </>
+        ) : null}
         <small className="muted">
           ID: <code>{subtask.id}</code>
         </small>

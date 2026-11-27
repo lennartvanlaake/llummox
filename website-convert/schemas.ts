@@ -43,12 +43,23 @@ export const scoutSchema = ts`
  	pages: Page[]
     }
   `
+
+export const buildSchema = ts`
+    type GeneratedFile = {
+      // path relative to the target project
+      path: string,
+      // why this file exists or changed
+      purpose: string
+    }
+    type Schema = {
+      files: GeneratedFile[],
+      pagesBuilt: number,
+      notes: string
+    }
+  `
+
 export const resultOnly = ts`
     type Schema = {
 	result: string
     }
   `
-
-
-
-

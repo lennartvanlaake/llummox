@@ -29,7 +29,7 @@ describe("fixture seed", () => {
       ),
     ).toBe(true);
     expect(subtasks.some((subtask) => subtask.schema)).toBe(true);
-    expect(subtasks.some((subtask) => subtask.result)).toBe(true);
+    expect(subtasks.some((subtask) => subtask.output != null)).toBe(true);
     expect(tasks.some((task) => task.notes)).toBe(true);
     expect(tasks.some((task) => task.data != null)).toBe(true);
   });

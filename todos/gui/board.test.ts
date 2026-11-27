@@ -7,7 +7,7 @@ function task(
   prompt: string,
   status = "todo",
 ): TasksRow {
-  return { id, status, prompt, data: {}, notes: null, createdAt: 0 };
+  return { id, status, prompt, data: {}, notes: null, validation: null, blockedReason: null, createdAt: 0 };
 }
 
 function subtask(
@@ -24,7 +24,11 @@ function subtask(
     title,
     description: `${title} description`,
     schema: null,
-    result: null,
+    kind: null,
+    input: null,
+    output: null,
+    attempts: 0,
+    error: null,
     createdAt: 0,
     order,
   };

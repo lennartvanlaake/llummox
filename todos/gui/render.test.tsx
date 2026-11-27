@@ -12,6 +12,8 @@ const task: TasksRow = {
   prompt: "Build <the> board",
   data: { branch: "main" },
   notes: "Some notes",
+  validation: null,
+  blockedReason: null,
   createdAt: 0,
 };
 
@@ -22,7 +24,11 @@ const subtask: SubtasksRow = {
   title: "Render <subtask>",
   description: "Show the subtask",
   schema: "type Schema = { ok: boolean }",
-  result: '{"ok":true}',
+  kind: "page",
+  input: { page: "index" },
+  output: { ok: true },
+  attempts: 1,
+  error: null,
   createdAt: 0,
   order: 0,
 };

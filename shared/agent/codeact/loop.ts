@@ -52,13 +52,11 @@ export async function codeActLoop(
   const hooks = options.hooks ?? defaultHooks;
   const bindings = bindTools(context.tools, { cwd: context.cwd, hooks });
   const repl = options.repl?.(bindings, hooks) ?? createRepl(bindings, hooks);
-  const messages = injectToolDocs(
-    context.messages,
-    renderToolDocs(bindings.tools),
-  );
+  const docs = renderToolDocs(bindings.tools);
+  const history = context.messages;
 
   for (let step = 0; step < context.maxSteps; step++) {
-    const response = await context.client.chat(messages, {
+    const response = await context.client.chat(injectToolDocs(history, docs), {
       temperature: context.temperature,
       maxTokens: context.maxTokens,
     });
@@ -70,17 +68,17 @@ export async function codeActLoop(
 
     const text = choice.message.content ?? "";
     const assistant: ChatMessage = { role: "assistant", content: text };
-    messages.push(assistant);
+    history.push(assistant);
     logMessage(assistant);
 
     const codeBlocks = extractCodeBlocks(text);
     const results: CodeExecutionResult[] = [];
 
     if (codeBlocks.length === 0) {
-      await context.onStep?.({ step, messages, response, codeBlocks, results });
+      await context.onStep?.({ step, messages: history, response, codeBlocks, results });
       return {
         text,
-        messages,
+        messages: history,
         steps: step + 1,
         finishReason: choice.finish_reason,
       };
@@ -99,18 +97,18 @@ export async function codeActLoop(
       }
     }
 
-    await context.onStep?.({ step, messages, response, codeBlocks, results });
-    messages.push({ role: "user", content: renderObservation(results) });
+    await context.onStep?.({ step, messages: history, response, codeBlocks, results });
+    history.push({ role: "user", content: renderObservation(results) });
 
     if (repl.stopped || bindings.runtime.stopped) {
       return {
         text,
-        messages,
+        messages: history,
         steps: step + 1,
         finishReason: "stop",
       };
     }
   }
 
-  throw new MaxStepsError(context.maxSteps, messages);
+  throw new MaxStepsError(context.maxSteps, history);
 }

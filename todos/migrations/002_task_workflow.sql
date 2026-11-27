@@ -1,0 +1,23 @@
+ALTER TABLE subtasks ADD COLUMN input TEXT;
+ALTER TABLE subtasks ADD COLUMN output TEXT;
+ALTER TABLE subtasks ADD COLUMN kind TEXT;
+ALTER TABLE subtasks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE subtasks ADD COLUMN error TEXT;
+
+ALTER TABLE tasks ADD COLUMN validation TEXT;
+ALTER TABLE tasks ADD COLUMN blockedReason TEXT;
+
+UPDATE subtasks SET output = result WHERE output IS NULL AND result IS NOT NULL;
+
+CREATE TABLE task_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  taskId TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  subtaskId TEXT REFERENCES subtasks(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
+  checkId TEXT NOT NULL,
+  passed INTEGER NOT NULL,
+  details TEXT,
+  createdAt INTEGER NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX task_checks_taskId ON task_checks (taskId);

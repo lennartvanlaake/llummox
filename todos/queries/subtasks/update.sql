@@ -3,7 +3,11 @@ SET status = :status,
     title = :title,
     description = :description,
     schema = :schema,
-    result = :result,
+    kind = :kind,
+    input = :input,
+    output = :output,
+    attempts = :attempts,
+    error = :error,
     "order" = :order
 WHERE id = :id
 RETURNING *;

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defineTool, Type } from "../core/tool";
 import type { AnyTool, ChatMessage } from "../core/types";
 import { completion, FakeChatClient } from "../testHelpers";
+import { createCodeActAgent } from "./agent";
 import { bindTools } from "./bindings";
 import { collectTools } from "./collect";
 import { renderToolDocs } from "./docs";
@@ -176,5 +177,28 @@ describe("codeActLoop", () => {
     expect(() => (bindings.namespace as any).ad).toThrow(
       /Did you mean "add"/,
     );
+  });
+
+  test("keeps observations in agent history", async () => {
+    const client = new FakeChatClient([
+      completion("```js\nreturn await add({ a: 1, b: 2 });\n```"),
+      completion("done"),
+    ]);
+    const agent = createCodeActAgent({
+      client,
+      systemPrompt: "be terse",
+      tools: [addTool],
+      maxSteps: 2,
+      cwd: "/tmp",
+    });
+
+    await agent.prompt("go");
+
+    expect(
+      agent.messages.some(
+        (message) =>
+          message.role === "user" && message.content.includes("<observation>"),
+      ),
+    ).toBe(true);
   });
 });

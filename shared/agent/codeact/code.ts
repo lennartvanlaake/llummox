@@ -5,8 +5,8 @@ import type {
   CodeExecutionResult,
 } from "../core/types";
 
-const FENCE = /```(js|javascript|ts|typescript)\s*\n([\s\S]*?)```/gi;
-const OPEN_FENCE = /```(js|javascript|ts|typescript)\s*\n([\s\S]*)$/i;
+const FENCE = /```\s*(js|javascript|ts|typescript)\s*\n([\s\S]*?)```/gi;
+const OPEN_FENCE = /```\s*(js|javascript|ts|typescript)\s*\n([\s\S]*)$/i;
 const MAX_OBSERVATION_CHARS = 4000;
 
 export function extractCodeBlocks(text: string): CodeBlock[] {

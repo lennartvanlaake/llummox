@@ -3,6 +3,7 @@ import { setupDatabase } from "./db";
 import { createTask, getSubtask, getTask, listSubtasks } from "./crud";
 import { invokeTool } from "../shared/testing";
 import {
+  renderDecomposerTools,
   renderTodoManagerTools,
   renderTodoWorkerTools,
 } from "./tools";
@@ -70,27 +71,48 @@ describe("todo manager tools", () => {
     expect(res.result.isError).toBe(false);
     expect(res.text).toContain("c");
   });
+});
 
-  test("updates a nested field with updateTaskData", async () => {
-    const task = await createTask({
-      prompt: "T",
-      data: { friends: ["Tom", "Sue"] },
+describe("decomposer tools", () => {
+  test("creates proposed subtasks with input, kind and schema", async () => {
+    const task = await createTask({ prompt: "T" });
+    const tools = renderDecomposerTools(task.id, {
+      kinds: ["page-analysis"],
     });
-    // No schema here: this test is about the jsCommand edit, not validation.
-    const tools = renderTodoManagerTools(task.id);
 
-    const res = await invokeTool(tools.updateTaskData, {
-      jsCommand: "data.friends[1] = 'Andy'",
+    const res = await invokeTool(tools.createSubtaskTool, {
+      title: "Inspect home",
+      description: "Read index.html and report title and navigation.",
+      kind: "page-analysis",
+      input: { path: "index.html" },
+      reportSchema: resultOnly,
     });
     expect(res.result.isError).toBe(false);
 
-    const fetched = getTask(task.id)!;
-    expect((fetched.data as any).friends).toEqual(["Tom", "Andy"]);
+    const rows = listSubtasks(task.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: "proposed",
+      kind: "page-analysis",
+      input: { path: "index.html" },
+    });
+  });
+
+  test("block_task marks the task blocked", async () => {
+    const task = await createTask({ prompt: "T" });
+    const tools = renderDecomposerTools(task.id);
+
+    const res = await invokeTool(tools.blockTaskTool, {
+      reason: "Source is unavailable.",
+    });
+    expect(res.result.isError).toBe(false);
+    expect(getTask(task.id)!.status).toBe("blocked");
+    expect(getTask(task.id)!.blockedReason).toBe("Source is unavailable.");
   });
 });
 
 describe("todo worker tools", () => {
-  test("create_subtask then worker reports its result", async () => {
+  test("worker reports structured output", async () => {
     const task = await createTask({ prompt: "T" });
     const manager = renderTodoManagerTools(task.id, resultOnly);
 
@@ -98,7 +120,7 @@ describe("todo worker tools", () => {
       title: "Write agenda",
       description: "Draft the meeting agenda",
     });
-    expect(made.text).toContain("Success");
+    expect(made.text).toContain("Created");
 
     const rows = listSubtasks(task.id);
     const subtaskId = rows.at(-1)!.id;
@@ -111,7 +133,9 @@ describe("todo worker tools", () => {
     expect(res.result.isError).toBe(false);
     expect(res.text).toBe("ok");
 
-    expect(getSubtask(subtaskId)!.status).toBe("done");
+    const subtask = getSubtask(subtaskId)!;
+    expect(subtask.status).toBe("done");
+    expect(subtask.output).toEqual({ result: "done" });
   });
 
   test("worker result errors on a missing subtask", async () => {
@@ -121,6 +145,6 @@ describe("todo worker tools", () => {
     });
 
     expect(res.result.isError).toBe(true);
-    expect(res.text).toContain("ghost");
+    expect(res.result.content).toContain("ghost");
   });
 });

@@ -1,20 +1,61 @@
 import { randomUUIDv7 } from "bun";
 import { parseTsSchema } from "../shared/agent/core/schema.ts";
-import { TaskStatus } from "./constants.ts";
-import { all, get } from "./db.ts";
+import { SubtaskStatus, TaskStatus } from "./constants.ts";
+import { all, get, run } from "./db.ts";
 import type {
   NewSubtask,
   NewTask,
   SubtaskUpdate,
   SubtasksRow,
+  TaskCheckRow,
   TaskUpdate,
   TasksRow,
 } from "./types.ts";
 
-type TaskDbRow = Omit<TasksRow, "data"> & { data: string | null };
+type TaskDbRow = Omit<TasksRow, "data" | "validation"> & {
+  data: string | null;
+  validation: string | null;
+};
+
+type SubtaskDbRow = Omit<SubtasksRow, "input" | "output"> & {
+  input: string | null;
+  output: string | null;
+  /** Legacy column kept for databases created before 002. */
+  result?: string | null;
+};
+
+function parseJson(value: string | null | undefined): unknown {
+  if (value == null) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    // Legacy `result` rows may contain plain text such as a blocked reason.
+    return value;
+  }
+}
+
+function stringifyJson(value: unknown): string | null {
+  if (value === undefined) return null;
+  return JSON.stringify(value);
+}
 
 function parseTask(row: TaskDbRow): TasksRow {
-  return { ...row, data: row.data ? JSON.parse(row.data) : {} };
+  return {
+    ...row,
+    data: parseJson(row.data) ?? {},
+    validation: parseJson(row.validation),
+  };
+}
+
+function parseSubtask(row: SubtaskDbRow): SubtasksRow {
+  const output = row.output ?? row.result ?? null;
+  return {
+    ...row,
+    input: parseJson(row.input),
+    output: parseJson(output),
+    error: row.error ?? null,
+    attempts: row.attempts ?? 0,
+  };
 }
 
 //
@@ -32,6 +73,8 @@ export function createTask(values: NewTask) {
     prompt: values.prompt,
     data: JSON.stringify(values.data ?? {}),
     notes: values.notes ?? null,
+    validation: stringifyJson(values.validation),
+    blockedReason: values.blockedReason ?? null,
   })!;
   return parseTask(row);
 }
@@ -48,6 +91,8 @@ export function updateTask(id: string, input: TaskUpdate) {
     prompt: merged.prompt,
     data: JSON.stringify(merged.data ?? {}),
     notes: merged.notes ?? null,
+    validation: stringifyJson(merged.validation),
+    blockedReason: merged.blockedReason ?? null,
   })!;
   return parseTask(row);
 }
@@ -61,50 +106,76 @@ export function deleteTask(id: string) {
   return get<TaskDbRow>("tasks/delete.sql", { id }) !== undefined;
 }
 
+export function markTaskBlocked(id: string, reason: string) {
+  return updateTask(id, {
+    status: TaskStatus.blocked,
+    blockedReason: reason,
+  });
+}
+
 //
 // ---- Subtasks ----
 //
 export function getSubtask(id: string) {
-  return get<SubtasksRow>("subtasks/get.sql", { id });
+  const row = get<SubtaskDbRow>("subtasks/get.sql", { id });
+  return row ? parseSubtask(row) : undefined;
 }
 
 export function listSubtasks(taskId: string): SubtasksRow[] {
-  return all<SubtasksRow>("subtasks/list.sql", { taskId });
+  return all<SubtaskDbRow>("subtasks/list.sql", { taskId }).map(parseSubtask);
+}
+
+export function listSubtasksByStatus(taskId: string, status: string) {
+  return all<SubtaskDbRow>("subtasks/listByStatus.sql", {
+    taskId,
+    status,
+  }).map(parseSubtask);
+}
+
+export function listProposedSubtasks(taskId: string) {
+  return listSubtasksByStatus(taskId, SubtaskStatus.proposed);
 }
 
 // ponytail: all subtasks across every task in one scan.
 export function getSubtasksAll() {
-  return all<SubtasksRow>("subtasks/listAll.sql");
+  return all<SubtaskDbRow>("subtasks/listAll.sql").map(parseSubtask);
 }
 
-// ponytail: O(n) scan per update. Per-task locks if concurrency matters.
 export function recomputeTaskStatus(taskId: string) {
+  const task = getTask(taskId);
+  // `blocked` is an explicit planning decision, never inferred from subtasks.
+  if (task?.status === TaskStatus.blocked) {
+    return TaskStatus.blocked;
+  }
+
   const subtasks = listSubtasks(taskId);
   if (subtasks.length === 0) {
     return TaskStatus.todo;
   }
-  const done = subtasks.filter((s) => s.status === TaskStatus.done);
-  const active = subtasks.some((s) => s.status !== TaskStatus.todo);
-  // ponytail: task is done only when ALL subtasks are done; an in-progress
-  // subtask keeps the task in-progress even alongside a done one.
-  if (done.length === subtasks.length) return TaskStatus.done;
-  if (active) return TaskStatus["in-progress"];
-  return TaskStatus.todo;
+
+  const complete = new Set<string>([
+    SubtaskStatus.done,
+    SubtaskStatus.cancelled,
+  ]);
+  if (subtasks.every((subtask) => complete.has(subtask.status))) {
+    return TaskStatus.done;
+  }
+
+  return TaskStatus["in-progress"];
+}
+
+export function syncTaskStatus(taskId: string) {
+  const task = getTask(taskId);
+  if (!task || task.status === TaskStatus.blocked) return task;
+  return updateTask(taskId, { status: recomputeTaskStatus(taskId) });
 }
 
 export function getNextSubtask(taskId: string) {
-  const inProgress = get<SubtasksRow>("subtasks/nextInProgress.sql", {
+  const row = get<SubtaskDbRow>("subtasks/nextTodo.sql", {
     taskId,
-    status: TaskStatus["in-progress"],
+    status: SubtaskStatus.todo,
   });
-  if (inProgress) return inProgress;
-
-  return (
-    get<SubtasksRow>("subtasks/nextTodo.sql", {
-      taskId,
-      status: TaskStatus.todo,
-    }) ?? null
-  );
+  return row ? parseSubtask(row) : null;
 }
 
 export function createSubtask(values: NewSubtask) {
@@ -121,16 +192,23 @@ export function createSubtask(values: NewSubtask) {
   const next = get<{ order: number }>("subtasks/nextOrder.sql", {
     taskId: values.taskId,
   })!;
-  return get<SubtasksRow>("subtasks/create.sql", {
+
+  const row = get<SubtaskDbRow>("subtasks/create.sql", {
     id: randomUUIDv7(),
-    status: TaskStatus.todo,
+    status: values.status ?? SubtaskStatus.todo,
     taskId: values.taskId,
     title: values.title,
     description: values.description,
     schema: values.schema ?? null,
-    result: values.result ?? null,
+    kind: values.kind ?? null,
+    input: stringifyJson(values.input),
+    output: stringifyJson(values.output),
+    attempts: values.attempts ?? 0,
+    error: values.error ?? null,
     order: values.order ?? next.order,
   })!;
+
+  return parseSubtask(row);
 }
 
 export function updateSubtask(id: string, input: SubtaskUpdate) {
@@ -139,23 +217,84 @@ export function updateSubtask(id: string, input: SubtaskUpdate) {
     throw new Error(`No subtask with id ${id}`);
   }
   const merged = { ...subtask, ...input };
-  const updated = get<SubtasksRow>("subtasks/update.sql", {
+  const row = get<SubtaskDbRow>("subtasks/update.sql", {
     id,
     status: merged.status,
     title: merged.title,
     description: merged.description,
     schema: merged.schema ?? null,
-    result: merged.result ?? null,
+    kind: merged.kind ?? null,
+    input: stringifyJson(merged.input),
+    output: stringifyJson(merged.output),
+    attempts: merged.attempts ?? 0,
+    error: merged.error ?? null,
     order: merged.order,
   })!;
 
-  const parent = getTask(subtask.taskId);
-  if (parent) {
-    updateTask(parent.id, { status: recomputeTaskStatus(parent.id) });
+  syncTaskStatus(subtask.taskId);
+  return parseSubtask(row);
+}
+
+export function promoteProposedSubtasks(taskId: string) {
+  run("subtasks/setStatusByTask.sql", {
+    taskId,
+    fromStatus: SubtaskStatus.proposed,
+    toStatus: SubtaskStatus.todo,
+  });
+  syncTaskStatus(taskId);
+}
+
+/** Reopen pending work for a replan. Done and cancelled rows stay untouched. */
+export function reopenPendingSubtasks(taskId: string) {
+  for (const from of [
+    SubtaskStatus.todo,
+    SubtaskStatus["in-progress"],
+  ] as const) {
+    run("subtasks/setStatusByTask.sql", {
+      taskId,
+      fromStatus: from,
+      toStatus: SubtaskStatus.proposed,
+    });
   }
-  return updated;
+  syncTaskStatus(taskId);
+}
+
+export function cancelSubtask(id: string, reason: string) {
+  const subtask = getSubtask(id);
+  const error = [subtask?.error, `Cancelled: ${reason}`]
+    .filter(Boolean)
+    .join("\n");
+  return updateSubtask(id, {
+    status: SubtaskStatus.cancelled,
+    error,
+  });
 }
 
 export function deleteSubtask(id: string) {
-  return get<SubtasksRow>("subtasks/delete.sql", { id }) !== undefined;
+  return get<SubtaskDbRow>("subtasks/delete.sql", { id }) !== undefined;
+}
+
+//
+// ---- Checks ----
+//
+export function recordTaskCheck(values: {
+  taskId: string;
+  subtaskId?: string | null;
+  scope: "task" | "subtask";
+  checkId: string;
+  passed: boolean;
+  details?: string;
+}) {
+  return get<TaskCheckRow>("task-checks/create.sql", {
+    taskId: values.taskId,
+    subtaskId: values.subtaskId ?? null,
+    scope: values.scope,
+    checkId: values.checkId,
+    passed: values.passed ? 1 : 0,
+    details: values.details ?? null,
+  })!;
+}
+
+export function listTaskChecks(taskId: string): TaskCheckRow[] {
+  return all<TaskCheckRow>("task-checks/list.sql", { taskId });
 }

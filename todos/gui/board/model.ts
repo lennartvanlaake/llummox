@@ -20,10 +20,13 @@ export type TaskView = {
   done: number;
 };
 
-const STATUS_LABELS: Record<TaskStatusType, string> = {
+const STATUS_LABELS: Record<string, string> = {
+  proposed: "Proposed",
   todo: "To do",
   "in-progress": "In progress",
   blocked: "Blocked",
+  failed: "Failed",
+  cancelled: "Cancelled",
   done: "Done",
 };
 
@@ -34,8 +37,15 @@ const LANE_ORDER: readonly TaskStatusType[] = [
   "done",
 ];
 
+const LANE_MEMBERS: Record<TaskStatusType, readonly string[]> = {
+  todo: ["proposed", "todo"],
+  "in-progress": ["in-progress"],
+  blocked: ["blocked", "failed"],
+  done: ["done", "cancelled"],
+};
+
 export function statusLabel(status: string): string {
-  return STATUS_LABELS[status as TaskStatusType] ?? status;
+  return STATUS_LABELS[status] ?? status;
 }
 
 export function buildTaskView(
@@ -48,7 +58,9 @@ export function buildTaskView(
     lanes: LANE_ORDER.map((status) => ({
       status,
       label: STATUS_LABELS[status] ?? status,
-      subtasks: own.filter((subtask) => subtask.status === status),
+      subtasks: own.filter((subtask) =>
+        LANE_MEMBERS[status].includes(subtask.status),
+      ),
     })),
     total: own.length,
     done: own.filter((subtask) => subtask.status === "done").length,
