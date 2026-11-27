@@ -51,11 +51,11 @@ Create `pets/rover.md`:
 ---
 name: Rover
 species: Dog
-image: /assets/img/rover.jpg
-imageAltText: Rover the dog
 ---
 Rover is a friendly dog.
 ```
+
+Add `image` and `imageAltText` only when the image actually exists in `assets/img/` or is a valid external URL. The sample omits them so the build does not emit a broken image.
 
 ### 3. Extend template types
 
@@ -151,7 +151,7 @@ Append to `admin/config.yml` under `collections:`:
     label_singular: "Pet"
     folder: "pets"
     create: true
-    slug: "{{slug}}"
+    slug: "{{fields.name}}"
     fields:
       - { label: "Name", name: "name", widget: "string" }
       - { label: "Species", name: "species", widget: "string" }
@@ -172,6 +172,8 @@ Append to `admin/config.yml` under `collections:`:
 ```
 
 CMS field names must match Markdown front matter names exactly. `body` is the Markdown body. `pets/pets.11tydata.js` supplies layout, URL, and tag, so those are not CMS fields.
+
+Use `slug: "{{fields.name}}"` because this collection has no `title` field; `{{slug}}` can fall back to a random UUID when it cannot derive a slug.
 
 ### 8. Optional custom ordering
 
