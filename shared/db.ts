@@ -58,6 +58,7 @@ export function createDb({
   }
 
   function get<T>(file: string, params?: Params): T | undefined {
+    // logger.info(params);
     const stmt = statement(file);
     return ((params ? stmt.get(params) : stmt.get()) ?? undefined) as
       | T
@@ -71,7 +72,9 @@ export function createDb({
 
   function setupDatabase(path: string) {
     try {
-      const sqlite = new Database(path);
+      const sqlite = new Database(path, { strict: true });
+      // ponytail: strict: true makes missing/mismatched named params throw
+      // instead of silently binding NULL (avoids the bun:sqlite named-param bug).
       // SQLite enables FK enforcement per connection, not per database file.
       sqlite.run("PRAGMA foreign_keys = ON");
       db = sqlite;
