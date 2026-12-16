@@ -13,7 +13,7 @@ import { setupDatabase as setupTodosDb } from "../todos/db";
 import { createTaskRunner, type TaskOutput, type TaskSpec } from "../todos/doTask";
 import { logger } from "../shared/utils";
 import { eleventyBuildCheck, filesReportedCheck, researchPagesCheck } from "./checks";
-import { buildSchema, scoutSchema } from "./schemas";
+import { buildSchema, codeScout, scoutSchema } from "./schemas";
 
 type TaskPreset = Omit<TaskSpec, "prompt" | "input">;
 
@@ -28,7 +28,8 @@ export async function plan(state: MainStateTypeOut) {
   setupTodosDb(state.db);
   setupRagDb(state.db);
 
-  const tree = JSON.stringify(await getTree(state.originDir));
+  const originTree = JSON.stringify(await getTree(state.originDir));
+  const targetTree = JSON.stringify(await getTree(state.targetDir));
   const ragTool = await initRagTool(state.db, [
     { dir: `${import.meta.dir}/knowledge/sveltia`, subject: "sveltia" },
   ]);
@@ -51,7 +52,8 @@ export async function plan(state: MainStateTypeOut) {
     worker: {
       cwd: state.originDir,
       tools: [ragTool, readTool, searchTool],
-      systemPromptAppend: `The directory tree is: ${tree}. Analyse HTML files for navigation and content.
+      //TODO change this - filtered html should auto-filter for, not require list of tags
+      systemPromptAppend: `The directory tree is: ${originTree}. Analyse HTML files for navigation and content.
 Avoid reading raw HTML fully: use read with mode="filtered_html". Add selector (for example "nav, main, article") to focus on elements.`,
     },
     decomposer: {
@@ -66,6 +68,29 @@ Never pass the whole directory tree into a subtask input; pass only the file pat
     },
   };
 
+  const targetResearchTask: TaskPreset = {
+    cwd: state.targetDir,
+    schema: codeScout,
+    kinds: ["research"],
+    checks: [],
+    maxSubtasks: 30,
+    maxReplans: 6,
+    replanEvery: 6,
+    worker: {
+      cwd: state.targetDir,
+      tools: [ragTool, readTool, searchTool],
+      //TODO change this - filtered html should auto-filter for, not require list of tags
+      systemPromptAppend: `This directory is a template for an 11ty + Sveltia site. Research its content to create a plan for replacing the website content of the starter template with the content of the website researched in the previous task`,
+    },
+    decomposer: {
+      systemPromptAppend: `Make subtasks for `,
+    },
+    merger: {
+      systemPromptAppend:
+        "The result must describe all  information needed to plan a migration from the orignal website to the target repo",
+    },
+  };
+
   const buildTask: TaskPreset = {
     cwd: state.targetDir,
     schema: buildSchema,
@@ -75,12 +100,12 @@ Never pass the whole directory tree into a subtask input; pass only the file pat
     maxReplans: 8,
     replanEvery: 5,
     worker: {
-      cwd: state.targetDir,
-      tools: [ragTool, applyTool, bashTool, readTool, searchTool],
-      systemPromptAppend: `You are an expert Eleventy developer. Prefer apply with replace_definition or replace over overwrite.
-Use read mode="filtered_html" to inspect large HTML files. Follow the target project's AGENTS.md.
+      cwd: state.projectDir,
+      tools: [ragTool, applyTool, readTool, searchTool],
+      // tools: [ragTool, applyTool, bashTool, readTool, searchTool],
+      systemPromptAppend: `You are an expert Eleventy developer. Prefer apply with replace_definition or replace over overwrite. Follow the target project's AGENTS.md.
 The source tree is:
-${tree}`,
+${originTree}`,
     },
     decomposer: {
       systemPromptAppend: `Coder subtasks must report a schema like:
@@ -102,7 +127,7 @@ _data/settings.yml, admin/config.yml, _includes/layouts/, _includes/components/,
     worker: {
       ...buildTask.worker,
       systemPromptAppend: `Fix the failing build incrementally. Prefer apply with replace_definition or replace.
-The source tree is: ${tree}`,
+The source tree is: ${originTree}`,
     },
     decomposer: {
       systemPromptAppend: `Create repair subtasks from the exact check failures. Each subtask must report:
@@ -115,11 +140,11 @@ type Schema = { files: string[], notes: string }`,
     prompt: `We are creating a website with Eleventy and Sveltia (Sveltia docs are in the knowledge tool) that mirrors the content and layout of an existing website.
 Your job is to get the information needed to plan this project.
 The website is downloaded to ${state.originDir}. Its directory tree is:
-${tree}
+${originTree}
 
 EXCLUSIVELY look at files in this tree; assume it is complete. Ignore css, links and js for now.
 Produce a layout, structure and page inventory suitable for the result schema.`,
-    input: { originDir: state.originDir, tree },
+    input: { originDir: state.originDir, tree: originTree },
   });
 
   if (research.blocked) {
@@ -134,6 +159,13 @@ Produce a layout, structure and page inventory suitable for the result schema.`,
 
   logger.info(`Research passed: ${research.taskId}`);
 
+
+  const researchTarget = await runTask({
+    ...targetResearchTask,
+    prompt: `Research the structure of the starter template at ${state.targetDir}. The input contains the analysis of the site we are migrating towards this template. The target dir has the following structure: ${targetTree}. Return observations and a plan.`,
+    input: research.data,
+  })
+
   const build = await runTask({
     ...buildTask,
     prompt: `Build the Eleventy + Sveltia website at ${state.targetDir} from the research data and the downloaded source at ${state.originDir}.
@@ -141,7 +173,7 @@ Replace the starter content. Follow AGENTS.md in the target project.
 Use Markdown content in pages/, posts/ and authors/; use _data/settings.yml for site settings and admin/config.yml for Sveltia.
 Use TSX layouts and components in _includes/. Keep existing layouts and styling unless content requires a change.
 Expected output: a working Eleventy website with Sveltia CMS at ${state.targetDir} displaying the original website's content.`,
-    input: research.data,
+    input: [research.data as object, researchTarget.data as object]
   });
 
   if (build.blocked) {

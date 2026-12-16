@@ -172,14 +172,15 @@ const PlanReviewSchema = Type.Object({
   missingData: Type.Array(Type.String()),
 });
 
+const maxReviewLoops = 5;
+
 const workerSystemPrompt = `You are a worker. Execute exactly one subtask and report structured JSON.
 Use only the provided input and task context. Do not do work outside your subtask.
 If the subtask cannot be completed, report the blocking issue.`;
 
 const decomposerSystemPrompt = `You are a decomposer. Split one task into small, ordered subtasks.
-Use the provided tools to create or revise proposed subtasks. Do not do the work yourself.
-Every subtask needs a concrete description, a small input JSON object, a kind, and a TS result schema.
-Your chat responses are irrelevant; answer ".".`;
+Your chat output is irrelevant (answer "."), excusively use the provided tools (createSubtask) to create subtasks. Do not do the work yourself.
+Every subtask needs a concrete description, a small input JSON object, a kind, and a TS result schema.`;
 
 const mergerSystemPrompt = `You merge the structured outputs of completed subtasks into one JSON object.
 Resolve overlaps and inconsistencies. Preserve facts supported by the subtask outputs.
@@ -510,20 +511,20 @@ PROPOSED SUBTASKS:
 ${json(proposed.map(subtaskSummary), 20000)}
 
 Review this plan before execution. Check:
-- subtasks are ordered and small enough for one worker;
-- each description has concrete acceptance criteria;
-- each input object contains only data needed by that subtask;
-- kinds are from the allowed list;
-- the plan covers the task and produces data for the result schema;
-- failed/blocked subtasks are cancelled or replaced.
-Report only real problems.`;
+- subtasks are ordered and small enough for one worker
+- each input object contains only data needed by that subtask
+- the subtasks are not duplicated
+- kinds are from the allowed list
+- the description matches the result schema
+- the subtasks are understandable
+Report only severe problems.`;
 
   let review: PlanReview;
   try {
     review = await structured<PlanReview>({
       client: config.client,
       schema: PlanReviewSchema,
-      system: "You are a strict plan auditor. Return only JSON.",
+      system: "Return only JSON.",
       prompt,
       retries: 1,
       temperature: 0.1,
@@ -599,7 +600,10 @@ async function planInitialTask(task: TasksRow, config: ResolvedTaskConfig) {
   if (current.status === TaskStatus.blocked) return false;
 
   let review = await validatePlan(task, config, { requireProposed: true });
-  if (!review.ok) {
+
+
+  let reviewLoops = 0;
+  while (!review.ok && reviewLoops < maxReviewLoops) {
     current = await runDecomposer(
       task,
       config,
@@ -612,11 +616,11 @@ ${subtasksPrompt(task.id)}
 
 Update, delete, cancel, or create proposed subtasks. Do not do the work.`,
     );
-    if (current.status === TaskStatus.blocked) return false;
     review = await validatePlan(task, config, { requireProposed: true });
+    reviewLoops++
   }
 
-  if (!review.ok) {
+  if (reviewLoops === maxReviewLoops) {
     markTaskBlocked(
       task.id,
       `Plan validation failed: ${review.issues

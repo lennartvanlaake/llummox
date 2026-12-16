@@ -58,6 +58,26 @@ export const buildSchema = ts`
     }
   `
 
+export const codeScout = ts`
+    type File = {
+      // path relative to the target project
+      path: string,
+      // what this file does
+      purpose: string
+    }
+    type Observation = {
+      // observation about structure, notes, remarks etc.
+      content: string
+    }
+    type Schema = {
+      files: File[],
+      observations: Observation[],
+      // steps in the plan
+      plan: string[],
+      conclusion: string
+    }
+  `
+
 export const resultOnly = ts`
     type Schema = {
 	result: string
