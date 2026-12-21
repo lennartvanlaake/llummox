@@ -1,0 +1,62 @@
+import { updateProject, getProject } from "./crud.ts";
+import type { TaskOutput, TaskSpec } from "./doTask.ts";
+
+/**
+ * Context passed into the generator body of `runProject`.
+ * `data` is the current accumulated project data — mutated after each task.
+ */
+export type ProjectContext = {
+  projectId: string;
+  data: unknown;
+};
+
+/**
+ * Run a sequence of tasks within a project, automatically accumulating data.
+ *
+ * Each `yield` submits a task and returns its `TaskOutput`.
+ * The yielded task's `input` is merged on top of the current project data.
+ * After the task completes, its `output.data` is merged into the project's
+ * data blob, so subsequent tasks see the accumulated state.
+ *
+ * Example:
+ * ```ts
+ * await runProject(runTask, project.id, async (ctx) => {
+ *   const research = yield { ...researchTask };
+ *   if (research.blocked) return;
+ *
+ *   const build = yield { ...buildTask };
+ *   if (build.checksSucceeded) return;
+ *
+ *   yield { ...buildRepairTask };
+ * });
+ * ```
+ */
+export async function runProject(
+  runner: (spec: TaskSpec) => Promise<TaskOutput>,
+  projectId: string,
+  body: (ctx: ProjectContext) => AsyncGenerator<TaskSpec, void, TaskOutput>,
+): Promise<void> {
+  const project = getProject(projectId);
+  if (!project) throw new Error(`Project ${projectId} not found`);
+
+  const ctx: ProjectContext = { projectId, data: project.data };
+  const gen = body(ctx);
+
+  let prevOutput: TaskOutput | undefined;
+  while (true) {
+    const result = prevOutput
+      ? await gen.next(prevOutput)
+      : await gen.next();
+    if (result.done) break;
+
+    const spec = result.value;
+    // Merge project data as input base, spec.input overrides
+    const mergedInput = { ...(ctx.data as object), ...(spec.input as object) };
+    prevOutput = await runner({ ...spec, input: mergedInput, projectId });
+
+    // Merge task output back into project data
+    const newData = { ...(ctx.data as object), ...(prevOutput.data as object) };
+    ctx.data = newData;
+    await updateProject(projectId, { data: newData });
+  }
+}

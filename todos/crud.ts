@@ -3,8 +3,11 @@ import { parseTsSchema } from "../shared/agent/core/schema.ts";
 import { SubtaskStatus, TaskStatus } from "./constants.ts";
 import { all, get, run } from "./db.ts";
 import type {
+  NewProject,
   NewSubtask,
   NewTask,
+  ProjectUpdate,
+  ProjectsRow,
   SubtaskUpdate,
   SubtasksRow,
   TaskCheckRow,
@@ -75,6 +78,7 @@ export function createTask(values: NewTask) {
     notes: values.notes ?? null,
     validation: stringifyJson(values.validation),
     blockedReason: values.blockedReason ?? null,
+    projectId: values.projectId ?? null,
   })!;
   return parseTask(row);
 }
@@ -93,6 +97,7 @@ export function updateTask(id: string, input: TaskUpdate) {
     notes: merged.notes ?? null,
     validation: stringifyJson(merged.validation),
     blockedReason: merged.blockedReason ?? null,
+    projectId: merged.projectId ?? null,
   })!;
   return parseTask(row);
 }
@@ -297,4 +302,56 @@ export function recordTaskCheck(values: {
 
 export function listTaskChecks(taskId: string): TaskCheckRow[] {
   return all<TaskCheckRow>("task-checks/list.sql", { taskId });
+}
+
+//
+// ---- Projects ----
+//
+
+type ProjectDbRow = Omit<ProjectsRow, "data"> & { data: string | null };
+
+function parseProject(row: ProjectDbRow): ProjectsRow {
+  return { ...row, data: parseJson(row.data) ?? {} };
+}
+
+export function createProject(values: NewProject) {
+  const row = get<ProjectDbRow>("projects/create.sql", {
+    id: randomUUIDv7(),
+    name: values.name,
+    schema: values.schema ?? null,
+    data: stringifyJson(values.data),
+    status: "active",
+  })!;
+  return parseProject(row);
+}
+
+export function getProject(id: string) {
+  const row = get<ProjectDbRow>("projects/get.sql", { id });
+  return row ? parseProject(row) : undefined;
+}
+
+export function updateProject(id: string, input: ProjectUpdate) {
+  const project = getProject(id);
+  if (!project) throw new Error(`Project ${id} does not exist`);
+  const merged = { ...project, ...input };
+  const row = get<ProjectDbRow>("projects/update.sql", {
+    id,
+    name: merged.name,
+    schema: merged.schema ?? null,
+    data: stringifyJson(merged.data),
+    status: merged.status,
+  })!;
+  return parseProject(row);
+}
+
+export function listProjects() {
+  return all<ProjectDbRow>("projects/list.sql").map(parseProject);
+}
+
+export function deleteProject(id: string) {
+  return get<ProjectDbRow>("projects/delete.sql", { id }) !== undefined;
+}
+
+export function listProjectTasks(projectId: string): TasksRow[] {
+  return all<TaskDbRow>("tasks/listByProject.sql", { projectId }).map(parseTask);
 }

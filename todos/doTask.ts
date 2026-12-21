@@ -72,6 +72,8 @@ export type TaskConfig = {
   /** TS schema for the merged task data. */
   schema: string;
   cwd?: string;
+  /** Optional project this task belongs to (for grouped data accumulation). */
+  projectId?: string;
   worker?: AgentOptions;
   decomposer?: AgentOptions;
   merger?: AgentOptions;
@@ -736,6 +738,7 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
   const task = createTask({
     prompt: config.prompt,
     data: config.input ?? {},
+    projectId: config.projectId ?? null,
   });
   updateTask(task.id, { status: TaskStatus["in-progress"] });
 

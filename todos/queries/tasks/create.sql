@@ -1,3 +1,3 @@
-INSERT INTO tasks (id, status, prompt, data, notes, validation, blockedReason)
-VALUES (:id, :status, :prompt, :data, :notes, :validation, :blockedReason)
+INSERT INTO tasks (id, status, prompt, data, notes, validation, blockedReason, projectId)
+VALUES (:id, :status, :prompt, :data, :notes, :validation, :blockedReason, :projectId)
 RETURNING *;

@@ -36,6 +36,9 @@ export const TASK_EVENT_TYPES = [
   "subtask.created",
   "subtask.updated",
   "subtask.deleted",
+  "project.created",
+  "project.updated",
+  "project.deleted",
 ] as const;
 
 export type TaskEventType = (typeof TASK_EVENT_TYPES)[number];

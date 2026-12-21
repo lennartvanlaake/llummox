@@ -4,6 +4,7 @@ SET status = :status,
     data = :data,
     notes = :notes,
     validation = :validation,
-    blockedReason = :blockedReason
+    blockedReason = :blockedReason,
+    projectId = :projectId
 WHERE id = :id
 RETURNING *;

@@ -14,6 +14,7 @@ const task: TasksRow = {
   notes: "Some notes",
   validation: null,
   blockedReason: null,
+  projectId: null,
   createdAt: 0,
 };
 

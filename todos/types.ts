@@ -8,6 +8,7 @@ export type TasksRow = {
   notes: string | null;
   validation: unknown | null;
   blockedReason: string | null;
+  projectId: string | null;
   createdAt: number;
 };
 
@@ -51,12 +52,13 @@ export type NewTask = {
   notes?: string | null;
   validation?: unknown;
   blockedReason?: string | null;
+  projectId?: string | null;
 };
 
 export type TaskUpdate = Partial<
   Pick<
     TasksRow,
-    "status" | "prompt" | "data" | "notes" | "validation" | "blockedReason"
+    "status" | "prompt" | "data" | "notes" | "validation" | "blockedReason" | "projectId"
   >
 >;
 
@@ -88,4 +90,27 @@ export type SubtaskUpdate = Partial<
     | "error"
     | "order"
   >
+>;
+
+//
+// ---- Projects ----
+//
+
+export type ProjectsRow = {
+  id: string;
+  name: string;
+  schema: string | null;
+  data: unknown;
+  status: string;
+  createdAt: number;
+};
+
+export type NewProject = {
+  name: string;
+  schema?: string | null;
+  data?: unknown;
+};
+
+export type ProjectUpdate = Partial<
+  Pick<ProjectsRow, "name" | "schema" | "data" | "status">
 >;
