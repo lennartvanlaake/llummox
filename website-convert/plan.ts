@@ -12,13 +12,13 @@ import { setupDatabase as setupRagDb } from "../rag/db";
 import { setupDatabase as setupTodosDb } from "../todos/db";
 import { setupSharedDb } from "../shared/db/db";
 import { createTaskRunner, type TaskOutput, type TaskSpec } from "../todos/doTask";
-import { createProject } from "../todos/crud";
+import { createProject, listProjects, listProjectTasks } from "../todos/crud";
 import { runProject } from "../todos/project.runner";
 import { logger } from "../shared/utils";
 import { eleventyBuildCheck, filesReportedCheck, researchPagesCheck } from "./checks";
 import { buildSchema, codeScout, scoutSchema } from "./schemas";
 
-type TaskPreset = Omit<TaskSpec, "prompt" | "input">;
+type TaskPreset = Omit<TaskSpec, "prompt" | "input"> & { label?: string };
 
 function checkFailures(output: TaskOutput) {
   return output.checks
@@ -31,6 +31,28 @@ export async function plan(state: MainStateTypeOut) {
   const conn = setupTodosDb(state.db);
   setupSharedDb(conn);
   setupRagDb(state.db);
+
+  // If resuming from a checkpoint, discover completed tasks from the DB
+  const completedFromDb = new Set(state.completedTasks ?? []);
+  if (completedFromDb.size === 0) {
+    const existing = listProjects().find(p => p.name === "website-migration");
+    if (existing) {
+      const tasks = listProjectTasks(existing.id);
+      for (const t of tasks) {
+        if (t.status === "done") {
+          if (t.prompt.includes("research the structure of the starter template")) {
+            completedFromDb.add("targetResearch");
+          } else if (t.prompt.includes("information needed to plan")) {
+            completedFromDb.add("research");
+          } else if (t.prompt.includes("Build the Eleventy")) {
+            completedFromDb.add("build");
+          } else if (t.prompt.includes("build task failed")) {
+            completedFromDb.add("repair");
+          }
+        }
+      }
+    }
+  }
 
   const originTree = JSON.stringify(await getTree(state.originDir));
   const targetTree = JSON.stringify(await getTree(state.targetDir));
@@ -46,6 +68,7 @@ export async function plan(state: MainStateTypeOut) {
   });
 
   const researchTask: TaskPreset = {
+    label: "research",
     cwd: state.originDir,
     schema: scoutSchema,
     kinds: ["page-analysis", "structure-analysis"],
@@ -73,6 +96,7 @@ Never pass the whole directory tree into a subtask input; pass only the file pat
   };
 
   const targetResearchTask: TaskPreset = {
+    label: "targetResearch",
     cwd: state.targetDir,
     schema: codeScout,
     kinds: ["research"],
@@ -96,6 +120,7 @@ Never pass the whole directory tree into a subtask input; pass only the file pat
   };
 
   const buildTask: TaskPreset = {
+    label: "build",
     cwd: state.targetDir,
     schema: buildSchema,
     kinds: ["page", "post", "author", "layout", "config"],
@@ -126,6 +151,7 @@ _data/settings.yml, admin/config.yml, _includes/layouts/, _includes/components/,
   };
 
   const buildRepairTask: TaskPreset = {
+    label: "repair",
     ...buildTask,
     maxSubtasks: 30,
     worker: {
@@ -146,85 +172,113 @@ type Schema = { files: string[], notes: string }`,
   logger.info(`Project created: ${project.id}`);
 
   await runProject(runTask, project.id, async function* () {
-    const research = yield {
-      ...researchTask,
-      prompt: `We are creating a website with Eleventy and Sveltia (Sveltia docs are in the knowledge tool) that mirrors the content and layout of an existing website.
+    if (!completedFromDb.has("research")) {
+      const research = yield {
+        ...researchTask,
+        prompt: `We are creating a website with Eleventy and Sveltia (Sveltia docs are in the knowledge tool) that mirrors the content and layout of an existing website.
 Your job is to get the information needed to plan this project.
 The website is downloaded to ${state.originDir}. Its directory tree is:
 ${originTree}
 
 EXCLUSIVELY look at files in this tree; assume it is complete. Ignore css, links and js for now.
 Produce a layout, structure and page inventory suitable for the result schema.`,
-      input: { originDir: state.originDir, tree: originTree },
-    };
+        input: { originDir: state.originDir, tree: originTree },
+      };
 
-    if (research.blocked) {
-      logger.error(`Research blocked: ${research.blockedReason}`);
-      return;
+      if (research.blocked) {
+        logger.error(`Research blocked: ${research.blockedReason}`);
+        return;
+      }
+
+      if (!research.checksSucceeded) {
+        logger.error(`Research checks failed:\n${checkFailures(research)}`);
+        return;
+      }
+
+      logger.info(`Research passed: ${research.taskId}`);
+
+      if (state.runUntil === "research") {
+        logger.info(`Checkpoint: stopped after research`);
+        return;
+      }
+    } else {
+      logger.info(`Skipping research (resumed from checkpoint)`);
     }
 
-    if (!research.checksSucceeded) {
-      logger.error(`Research checks failed:\n${checkFailures(research)}`);
-      return;
+    if (!completedFromDb.has("targetResearch")) {
+      const researchTarget = yield {
+        ...targetResearchTask,
+        prompt: `Research the structure of the starter template at ${state.targetDir}. The input contains the analysis of the site we are migrating towards this template. The target dir has the following structure: ${targetTree}. Return observations and a plan.`,
+      };
+
+      if (researchTarget.blocked) {
+        logger.error(`Research target blocked: ${researchTarget.blockedReason}`);
+        return;
+      }
+
+      logger.info(`Research target passed: ${researchTarget.taskId}`);
+
+      if (state.runUntil === "targetResearch") {
+        logger.info(`Checkpoint: stopped after targetResearch`);
+        return;
+      }
+    } else {
+      logger.info(`Skipping targetResearch (resumed from checkpoint)`);
     }
 
-    logger.info(`Research passed: ${research.taskId}`);
-
-
-    const researchTarget = yield {
-      ...targetResearchTask,
-      prompt: `Research the structure of the starter template at ${state.targetDir}. The input contains the analysis of the site we are migrating towards this template. The target dir has the following structure: ${targetTree}. Return observations and a plan.`,
-    };
-
-    if (researchTarget.blocked) {
-      logger.error(`Research target blocked: ${researchTarget.blockedReason}`);
-      return;
-    }
-
-    logger.info(`Research target passed: ${researchTarget.taskId}`);
-
-
-    const build = yield {
-      ...buildTask,
-      prompt: `Build the Eleventy + Sveltia website at ${state.targetDir} from the research data and the downloaded source at ${state.originDir}.
+    if (!completedFromDb.has("build")) {
+      const build = yield {
+        ...buildTask,
+        prompt: `Build the Eleventy + Sveltia website at ${state.targetDir} from the research data and the downloaded source at ${state.originDir}.
 Replace the starter content. Follow AGENTS.md in the target project.
 Use Markdown content in pages/, posts/ and authors/; use _data/settings.yml for site settings and admin/config.yml for Sveltia.
 Use TSX layouts and components in _includes/. Keep existing layouts and styling unless content requires a change.
 Expected output: a working Eleventy website with Sveltia CMS at ${state.targetDir} displaying the original website's content.`,
-    };
+      };
 
-    if (build.blocked) {
-      logger.error(`Build blocked: ${build.blockedReason}`);
-      return;
+      if (build.blocked) {
+        logger.error(`Build blocked: ${build.blockedReason}`);
+        return;
+      }
+
+      if (build.checksSucceeded) {
+        logger.info(`Build passed: ${build.taskId}`);
+        if (state.runUntil === "build") {
+          logger.info(`Checkpoint: stopped after build`);
+          return;
+        }
+      }
+    } else {
+      logger.info(`Skipping build (resumed from checkpoint)`);
     }
 
-    if (build.checksSucceeded) {
-      logger.info(`Build passed: ${build.taskId}`);
-      return;
-    }
-
-
-    const repair = yield {
-      ...buildRepairTask,
-      prompt: `The build task failed its checks:
-${checkFailures(build)}
-
-Repair the Eleventy + Sveltia website at ${state.targetDir}. Keep the CMS and content structure intact.
+    if (!completedFromDb.has("repair")) {
+      const repair = yield {
+        ...buildRepairTask,
+        prompt: `Repair the Eleventy + Sveltia website at ${state.targetDir}. Keep the CMS and content structure intact.
 Follow the target project's AGENTS.md.
 Use the source at ${state.originDir} for content. Return a build report with the files you changed.`,
-    };
+      };
 
-    if (repair.blocked) {
-      logger.error(`Build repair blocked: ${repair.blockedReason}`);
-      return;
+      if (repair.blocked) {
+        logger.error(`Build repair blocked: ${repair.blockedReason}`);
+        return;
+      }
+
+      if (!repair.checksSucceeded) {
+        logger.error(`Build repair checks failed:\n${checkFailures(repair)}`);
+        return;
+      }
+
+      logger.info(`Build repair passed: ${repair.taskId}`);
+
+      if (state.runUntil === "repair") {
+        logger.info(`Checkpoint: stopped after repair`);
+        return;
+      }
+    } else {
+      logger.info(`Skipping repair (resumed from checkpoint)`);
     }
-
-    if (!repair.checksSucceeded) {
-      logger.error(`Build repair checks failed:\n${checkFailures(repair)}`);
-      return;
-    }
-
-    logger.info(`Build repair passed: ${repair.taskId}`);
   });
 
   logger.info(`Website migration project complete: ${project.id}`);

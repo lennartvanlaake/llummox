@@ -6,7 +6,8 @@
   "scripts": {
     "todos:migrate": "bun run shared/migrate.ts todos/migrations ./todos.db",
     "todos:gui": "bun run todos/gui/server.tsx",
-    "todos:gui:fixtures": "bun run todos/gui/fixtures/run.ts"
+    "todos:gui:fixtures": "bun run todos/gui/fixtures/run.ts",
+    "integration": "bun run website-convert/integration/cli.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -28,6 +29,7 @@
     "install": "^0.13.0",
     "json-schema-library": "^11.6.16",
     "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sqlite-vec": "^0.1.9",

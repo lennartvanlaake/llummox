@@ -257,6 +257,61 @@ describe("runProject", () => {
     expect(specs[1].projectId).toBe(p.id);
   });
 
+  it("onTaskComplete callback stops sequence when returning true", async () => {
+    const p = crud.createProject({ name: "test" });
+    const runner = mock<(spec: TaskSpec) => Promise<TaskOutput>>(
+      async (spec: TaskSpec) => ({
+        taskId: spec.prompt ?? "",
+        data: { step: spec.prompt === "task1" ? 1 : 2 },
+        checks: [],
+        checksSucceeded: true,
+        blocked: false,
+        validation: null,
+      }),
+    );
+
+    await runProject(runner, p.id, async function* () {
+      yield { prompt: "task1", schema: "type Schema = {}" };
+      yield { prompt: "task2", schema: "type Schema = {}" };
+      yield { prompt: "task3", schema: "type Schema = {}" };
+    }, (output) => {
+      return output.taskId === "task1";
+    });
+
+    // Only first task ran; project data has step 1
+    expect(runner).toHaveBeenCalledTimes(1);
+    const updated = crud.getProject(p.id);
+    expect(updated?.data).toEqual({ step: 1 });
+  });
+
+  it("onTaskComplete callback lets sequence continue when returning false", async () => {
+    const p = crud.createProject({ name: "test" });
+    const runner = fakeRunner({ data: {} });
+
+    await runProject(runner, p.id, async function* () {
+      yield { prompt: "task1", schema: "type Schema = {}" };
+      yield { prompt: "task2", schema: "type Schema = {}" };
+    }, () => false);
+
+    expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it("onTaskComplete receives correct TaskOutput", async () => {
+    const p = crud.createProject({ name: "test" });
+    const runner = fakeRunner({ data: { value: 42 } });
+    const received: TaskOutput[] = [];
+
+    await runProject(runner, p.id, async function* () {
+      yield { prompt: "task1", schema: "type Schema = {}" };
+    }, (output) => {
+      received.push(output);
+      return false;
+    });
+
+    expect(received).toHaveLength(1);
+    expect(received[0].data).toEqual({ value: 42 });
+  });
+
   it("reads current ctx.data from inside the generator body", async () => {
     const p = crud.createProject({ name: "test" });
     const runner = mock<(spec: TaskSpec) => Promise<TaskOutput>>(

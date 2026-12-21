@@ -35,6 +35,7 @@ export async function runProject(
   runner: (spec: TaskSpec) => Promise<TaskOutput>,
   projectId: string,
   body: (ctx: ProjectContext) => AsyncGenerator<TaskSpec, void, TaskOutput>,
+  onTaskComplete?: (output: TaskOutput) => boolean | Promise<boolean>,
 ): Promise<void> {
   const project = getProject(projectId);
   if (!project) throw new Error(`Project ${projectId} not found`);
@@ -58,5 +59,8 @@ export async function runProject(
     const newData = { ...(ctx.data as object), ...(prevOutput.data as object) };
     ctx.data = newData;
     await updateProject(projectId, { data: newData });
+
+    // Allow caller to stop the sequence (e.g. runUntil checkpoint)
+    if (onTaskComplete && await onTaskComplete(prevOutput)) break;
   }
 }
