@@ -9,6 +9,7 @@ import type {
   ChatCompletionResponse,
   ChatMessage,
   ChatOptions,
+  TraceCtx,
 } from "../agent/core/types";
 
 // Transformers.js needs ONNX weights; this is the ONNX conversion of
@@ -69,6 +70,8 @@ const SYSTEM_PROMPT = [
 
 class Lfm2ChatClient implements ChatClient {
   constructor(private readonly generate: Generator) {}
+
+  setTrace(_ctx: TraceCtx): void {}
 
   async chat(
     messages: ChatMessage[],

@@ -41,6 +41,14 @@ export type ToolChoice =
   | "required"
   | { type: "function"; function: { name: string } };
 
+export type TraceCtx = {
+  sessionId: string;
+  phase: string;
+  taskId?: string;
+  subtaskId?: string;
+  projectId?: string;
+};
+
 export type ChatOptions = {
   tools?: OpenAiTool[];
   toolChoice?: ToolChoice;
@@ -77,6 +85,7 @@ export interface ChatClient {
     messages: ChatMessage[],
     options?: ChatOptions,
   ): Promise<ChatCompletionResponse>;
+  setTrace?(ctx: TraceCtx): void;
 }
 
 export type ToolResult = {

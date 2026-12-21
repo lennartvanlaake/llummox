@@ -3,7 +3,7 @@ import { createReActAgent } from "../shared/agent/core/agent";
 import { parseTsSchema } from "../shared/agent/core/schema";
 import { structured } from "../shared/agent/core/structured";
 import { stringEnum, Type } from "../shared/agent/core/tool";
-import type { AnyTool, ChatClient } from "../shared/agent/core/types";
+import type { AnyTool, ChatClient, TraceCtx } from "../shared/agent/core/types";
 import { SubtaskStatus, TaskStatus } from "./constants";
 import {
   createTask,
@@ -733,8 +733,24 @@ Rules:
   return data;
 }
 
+function trace(
+  client: ChatClient,
+  sessionId: string,
+  phase: TraceCtx["phase"],
+  overrides?: Partial<TraceCtx>,
+) {
+  client.setTrace?.({
+    sessionId,
+    phase,
+    taskId: overrides?.taskId,
+    subtaskId: overrides?.subtaskId,
+    projectId: overrides?.projectId,
+  });
+}
+
 export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
   const config = resolveTaskConfig(inputConfig);
+  const sessionId = crypto.randomUUID();
   const task = createTask({
     prompt: config.prompt,
     data: config.input ?? {},
@@ -743,6 +759,7 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
   updateTask(task.id, { status: TaskStatus["in-progress"] });
 
   try {
+    trace(config.client, sessionId, "plan", { taskId: task.id });
     if (!(await planInitialTask(task, config))) {
       return taskOutput(task.id);
     }
@@ -754,6 +771,7 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
       const next = getNextSubtask(task.id);
       if (!next) break;
 
+      trace(config.client, sessionId, "execute", { taskId: task.id, subtaskId: next.id });
       await executeSubtask(task, next, config);
       doneSinceReplan++;
 
@@ -771,6 +789,7 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
           );
           break;
         }
+        trace(config.client, sessionId, "plan", { taskId: task.id });
         const ok = await replanTask(task, config, failed);
         replans++;
         doneSinceReplan = 0;
@@ -787,6 +806,7 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
           markTaskBlocked(task.id, "Replan budget exhausted.");
           break;
         }
+        trace(config.client, sessionId, "plan", { taskId: task.id });
         const ok = await replanTask(task, config);
         replans++;
         doneSinceReplan = 0;
@@ -796,11 +816,13 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
 
     const current = getTask(task.id)!;
     if (current.status !== TaskStatus.blocked) {
+      trace(config.client, sessionId, "merge", { taskId: task.id });
       await mergeTaskData(current, config);
     }
 
     const afterMerge = getTask(task.id)!;
     if (afterMerge.status !== TaskStatus.blocked) {
+      trace(config.client, sessionId, "check", { taskId: task.id });
       await runTaskChecks(afterMerge, config);
     }
 

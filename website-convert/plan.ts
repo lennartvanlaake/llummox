@@ -10,6 +10,7 @@ import {
 } from "../shared/agent/tools";
 import { setupDatabase as setupRagDb } from "../rag/db";
 import { setupDatabase as setupTodosDb } from "../todos/db";
+import { setupSharedDb } from "../shared/db/db";
 import { createTaskRunner, type TaskOutput, type TaskSpec } from "../todos/doTask";
 import { createProject } from "../todos/crud";
 import { runProject } from "../todos/project.runner";
@@ -27,7 +28,8 @@ function checkFailures(output: TaskOutput) {
 }
 
 export async function plan(state: MainStateTypeOut) {
-  setupTodosDb(state.db);
+  const conn = setupTodosDb(state.db);
+  setupSharedDb(conn);
   setupRagDb(state.db);
 
   const originTree = JSON.stringify(await getTree(state.originDir));

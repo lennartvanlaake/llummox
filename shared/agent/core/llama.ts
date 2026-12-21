@@ -1,9 +1,11 @@
 import { logger } from "../../utils";
+import { run, hasDb } from "../../db/db";
 import type {
   ChatClient,
   ChatCompletionResponse,
   ChatMessage,
   ChatOptions,
+  TraceCtx,
 } from "./types";
 
 export type FetchLike = (
@@ -43,6 +45,7 @@ export class LlamaClient implements ChatClient {
   private readonly fetchImpl: FetchLike;
   private modelPromise?: Promise<string>;
   private contextPromise?: Promise<number | undefined>;
+  private trace?: TraceCtx;
 
   constructor(config: LlamaClientConfig = {}) {
     this.baseUrl = (
@@ -55,6 +58,10 @@ export class LlamaClient implements ChatClient {
     this.retries = config.retries ?? DEFAULT_RETRIES;
     this.apiKey = config.apiKey ?? process.env.LLAMA_API_KEY;
     this.fetchImpl = config.fetch ?? fetch;
+  }
+
+  setTrace(ctx: TraceCtx): void {
+    this.trace = ctx;
   }
 
   get modelId(): string | undefined {
@@ -113,6 +120,7 @@ export class LlamaClient implements ChatClient {
     messages: ChatMessage[],
     options: ChatOptions = {},
   ): Promise<ChatCompletionResponse> {
+    const t0 = performance.now();
     const body: Record<string, unknown> = {
       model: await this.getModel(),
       messages,
@@ -152,6 +160,25 @@ export class LlamaClient implements ChatClient {
     if (!response.choices?.length) {
       throw new LlamaError("llama.cpp returned no choices", 200, response);
     }
+
+    if (this.trace && hasDb()) {
+      const usage = response.usage;
+      run("INSERT INTO llm_calls (sessionId, phase, taskId, subtaskId, projectId, model, messages, response, promptTokens, completionTokens, totalTokens, durationMs) VALUES ($sessionId, $phase, $taskId, $subtaskId, $projectId, $model, $messages, $response, $promptTokens, $completionTokens, $totalTokens, $durationMs)", {
+        sessionId: this.trace.sessionId,
+        phase: this.trace.phase,
+        taskId: this.trace.taskId ?? null,
+        subtaskId: this.trace.subtaskId ?? null,
+        projectId: this.trace.projectId ?? null,
+        model: response.model ?? (body.model as string) ?? "unknown",
+        messages: JSON.stringify(messages),
+        response: JSON.stringify(response),
+        promptTokens: usage?.prompt_tokens ?? null,
+        completionTokens: usage?.completion_tokens ?? null,
+        totalTokens: usage?.total_tokens ?? null,
+        durationMs: Math.round(performance.now() - t0),
+      });
+    }
+
     return response;
   }
 

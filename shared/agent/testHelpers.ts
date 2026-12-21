@@ -6,6 +6,7 @@ import type {
   ChatCompletionResponse,
   ChatMessage,
   ChatOptions,
+  TraceCtx,
   ToolCall,
 } from "./core/types";
 
@@ -44,6 +45,8 @@ export class FakeChatClient implements ChatClient {
   constructor(
     private readonly responses: ChatCompletionResponse[],
   ) {}
+
+  setTrace(_ctx: TraceCtx): void {}
 
   async chat(
     messages: ChatMessage[],
