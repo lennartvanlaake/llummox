@@ -55,8 +55,7 @@ function PhaseRow({ phase }: { phase: PhaseRecord }) {
   return (
     <>
       <div
-        className="phase-row"
-        onclick="this.nextElementSibling.classList.toggle('open')"
+        className="phase-row fold-toggle"
       >
         <span className="phase-name">{phase.phase}</span>
         <span className="phase-model">{phase.model ?? "—"}</span>
@@ -77,9 +76,8 @@ function SubtaskView({ subtask }: { subtask: SubtaskGroup }) {
   return (
     <>
       <div
-        className="task-header"
+        className="task-header fold-toggle"
         style={{ paddingLeft: "2.25rem", fontStyle: "italic" }}
-        onclick="this.nextElementSibling.classList.toggle('open')"
       >
         <span>Subtask: {subtask.subtaskId}</span>
         <span className="meta">{subtask.phases.length} phases</span>
@@ -110,13 +108,7 @@ function TaskView({ task }: { task: TaskGroup }) {
   return (
     <div className="task-group">
       <div
-        className="task-header"
-        onclick="
-          const next = this.nextElementSibling;
-          next.classList.toggle('open');
-          // Also toggle the caret/arrow visual via a class
-          this.classList.toggle('open');
-        "
+        className="task-header fold-toggle"
       >
         <span>Task: {task.taskId}</span>
         <span className="meta">
@@ -157,8 +149,7 @@ function ProjectView({ project }: { project: ProjectGroup }) {
   return (
     <div className="project-group">
       <div
-        className="project-header"
-        onclick="this.nextElementSibling.classList.toggle('open')"
+        className="project-header fold-toggle"
       >
         <span>Project: {project.projectId}</span>
         <span className="meta">
@@ -222,6 +213,20 @@ export function renderTraceView(
             <a href="/db">&larr; Choose a different database</a>
           </p>
         </main>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+document.addEventListener('click', function(e) {
+  var el = e.target.closest('.fold-toggle');
+  if (!el) return;
+  var body = el.nextElementSibling;
+  if (!body || !body.classList.contains('fold-body')) return;
+  body.classList.toggle('open');
+  el.classList.toggle('open');
+});
+`.trim(),
+          }}
+        />
       </Layout>,
     )
   );

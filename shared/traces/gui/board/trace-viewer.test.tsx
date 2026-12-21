@@ -41,6 +41,7 @@ describe("renderTraceView", () => {
     expect(html).toContain("100ms");
     expect(html).toContain("15t");
     expect(html).toContain("DB: test.db (1 call)");
+    expect(html).toContain("fold-toggle");
   });
 
   it("shows empty message when no projects exist", () => {

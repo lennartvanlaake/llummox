@@ -43,7 +43,7 @@ export function renderDbSelector(
             className="custom-db"
             action="/db/select"
             method="GET"
-            onsubmit="if(!this.path.value.trim()){event.preventDefault();return false}"
+            id="custom-db-form"
           >
             <label htmlFor="custom-db-input" className="muted">
               Or enter a custom path:
@@ -55,6 +55,15 @@ export function renderDbSelector(
               placeholder="/absolute/path/to/traces.db"
             />
           </form>
+          <script
+            dangerouslySetInnerHTML={{
+              __html:
+                "document.getElementById('custom-db-form')" +
+                ".addEventListener('submit',function(e){" +
+                "var i=document.getElementById('custom-db-input');" +
+                "if(!i.value.trim()){e.preventDefault();}})",
+            }}
+          />
         </main>
       </Layout>,
     )

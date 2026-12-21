@@ -35,8 +35,12 @@ export type ProjectGroup = {
 };
 
 export function openTraceDb(dbPath: string): Database {
-  const db = new Database(dbPath, { strict: true, readonly: true });
-  db.run("PRAGMA foreign_keys = ON");
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    db.run("PRAGMA foreign_keys = ON");
+  } catch {
+    // ignore — virtual-table extensions (vec0, FTS5) may prevent PRAGMA
+  }
   return db;
 }
 
