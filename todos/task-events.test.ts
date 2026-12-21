@@ -60,6 +60,9 @@ describe("task events", () => {
       prompt: "T",
       data: "{}",
       notes: null,
+      validation: null,
+      blockedReason: null,
+      projectId: null,
     });
 
     expect(events().at(-1)).toMatchObject({
