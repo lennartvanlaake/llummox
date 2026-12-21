@@ -64,6 +64,6 @@ export async function init(inState: MainStateTypeIn): Promise<MainStateTypeOut> 
     await $`git clone git@github.com:lennartvanlaake/11ty-sveltia-template.git ${targetDir}`;
     state.targetDir = `${targetDir}`;
   }
-  await $`cd ${state.targetDir} && git pull origin master`;
+  await $`cd ${state.targetDir} && git pull origin main`;
   return state;
 }

@@ -25,6 +25,10 @@ test("test planning on very small project", async () => {
   $.cwd(import.meta.dir);
   const db = "tuesday.db"
   await $`cp rag-seed.db ${db}`;
+  try { await $`rm ${import.meta.dir}/fixtures/tuesday/target` }
+  catch (e) {
+
+  }
   await run({
     project: "tuesday",
     projectsBase: `${import.meta.dir}/fixtures`,
