@@ -4,6 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "gui": "bun run gui.tsx",
+    "gui:autocomplete": "bun run gui.tsx --help",
     "todos:migrate": "bun run shared/migrate.ts todos/migrations ./todos.db",
     "todos:gui": "bun run todos/gui/server.tsx",
     "todos:gui:fixtures": "bun run todos/gui/fixtures/run.ts",

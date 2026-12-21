@@ -4,32 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Board } from "./board/board.tsx";
 import { Layout } from "./board/layout.tsx";
 import { loadTasks } from "./board/model.ts";
-import type { Clients } from "./utilities/events.ts";
+import type { Clients } from "../../shared/gui/utilities/events.ts";
 
-const PUBLIC_DIR = new URL("./public/", import.meta.url);
-const ASSETS = new Set([
-  "app.css",
-  "fold.js",
-  "htmx.min.js",
-  "oat.min.css",
-  "sse.js",
-]);
-
-export function createApp(clients: Clients) {
+export function createTodosApp(clients: Clients) {
   const app = new Hono();
-
-  app.get("/static/:name", async (c) => {
-    const name = c.req.param("name");
-    if (!ASSETS.has(name)) return c.notFound();
-    const file = Bun.file(new URL(name, PUBLIC_DIR));
-    if (!(await file.exists())) return c.notFound();
-    return new Response(file, {
-      headers: {
-        "Content-Type": file.type,
-        "Cache-Control": "no-cache",
-      },
-    });
-  });
 
   app.get("/", (c) =>
     c.html(

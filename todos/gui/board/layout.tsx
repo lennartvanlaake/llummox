@@ -5,10 +5,7 @@ export function Layout({ children }: { children?: ReactNode }) {
     <html lang="en">
       <head>
         <meta charSet="utf-8" />
-        <meta
-          name="viewport"
-          content="width=device-width, initial-scale=1"
-        />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Todos</title>
         <link rel="stylesheet" href="/static/oat.min.css" />
         <link rel="stylesheet" href="/static/app.css" />
@@ -18,7 +15,7 @@ export function Layout({ children }: { children?: ReactNode }) {
           <h1>Todos</h1>
           <small className="muted">Live task board</small>
         </header>
-        <div hx-ext="sse" sse-connect="/events">
+        <div hx-ext="sse" sse-connect="/todos/events">
           <main id="board" sse-swap="board" hx-swap="innerHTML">
             {children}
           </main>
