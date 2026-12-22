@@ -44,8 +44,8 @@ export function migrate(
     db.transaction(() => {
       db.exec(sql);
       db
-        .query("INSERT INTO schema_migrations (name) VALUES (:name)")
-        .run({ name: file });
+        .query("INSERT INTO schema_migrations (name) VALUES (?1)")
+        .run(file);
     })();
     onApplied?.(file);
   }

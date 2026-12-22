@@ -247,7 +247,7 @@ describe("doTask", () => {
     expect(output.blocked).toBe(true);
     expect(output.blockedReason).toContain("no usable content");
     expect(getTask(output.taskId)?.status).toBe("blocked");
-    expect(output.data).toEqual({ source: "index.html" });
+    expect(output.data).toEqual({ source: "index.html", _stepLabel: "test" });
   });
 
   test("task runner applies generic defaults", async () => {

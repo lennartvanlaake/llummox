@@ -2,4 +2,6 @@
 pathIgnorePatterns = [
   # Integration / E2E tests you want to run separately
   "**/integration/**",
+  # Requires uninstalled AI SDK packages
+  "**/scout/**",
 ]
