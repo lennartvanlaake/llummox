@@ -49,14 +49,14 @@ export function createTargetResearchTask(targetDir: string): TaskPreset {
     worker: {
       cwd: targetDir,
       tools: [readTool, searchTool],
-      systemPromptAppend: `This directory is a template for an 11ty + Sveltia site. Research its content to create a plan for replacing the website content of the starter template with the content of the website researched in the previous task`,
+      systemPromptAppend: `This directory is a template for an 11ty + Sveltia site. Research its content to create a plan for replacing the website content of the starter template with the content of the website researched in the previous task. The source site analysis is available at workspace.tasks.research.output (layouts, structures, pages).`,
     },
     decomposer: {
-      systemPromptAppend: `Make subtasks for `,
+      systemPromptAppend: `Create subtasks to audit the template structure (layouts, collections, CMS config). Each subtask should reference workspace.tasks.research.output via its workspace field if it needs the source site data.`,
     },
     merger: {
       systemPromptAppend:
-        "The result must describe all  information needed to plan a migration from the orignal website to the target repo",
+        "The result must describe all information needed to plan a migration from the original website to the target repo. It will be passed to the build task as input alongside research output (layouts, structures, pages).",
     },
   };
 }
@@ -85,7 +85,8 @@ type Schema = { files: string[], notes: string }
 The files array must name every file written or changed. Keep Markdown content plain; do not add Nunjucks, Liquid or client-side JavaScript.
 Use the Eleventy content model: pages/*.md, posts/*.md, authors/*.md,
 authors/authors.11tydata.js, pages/pages.11tydata.js, posts/posts.11tydata.js,
-_data/settings.yml, admin/config.yml, _includes/layouts/, _includes/components/, and _includes/assets/css/site.css.`,
+_data/settings.yml, admin/config.yml, _includes/layouts/, _includes/components/, and _includes/assets/css/site.css.
+Use workspace paths: source site data is at workspace.tasks.research.output, target research is at workspace.tasks.targetResearch.output.`,
     },
     merger: {
       systemPromptAppend:

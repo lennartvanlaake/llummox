@@ -58,10 +58,9 @@ Produce a layout, structure and page inventory suitable for the result schema.`,
       },
       build: {
         preset: buildTask,
-        prompt: `Build the Eleventy + Sveltia website at ${state.targetDir} from the research data and the downloaded source at ${state.originDir}.
-Replace the starter content. Follow AGENTS.md in the target project.
-Use Markdown content in pages/, posts/ and authors/; use _data/settings.yml for site settings and admin/config.yml for Sveltia.
-Use TSX layouts and components in _includes/. Keep existing layouts and styling unless content requires a change.
+        prompt: `Build the Eleventy + Sveltia website at ${state.targetDir} from the downloaded source at ${state.originDir}.
+The task input contains the source site analysis (layouts, structures, pages) and the target research (files, observations, plan, conclusion).
+Follow AGENTS.md and the target research plan. Replace the starter content.
 Expected output: a working Eleventy website with Sveltia CMS at ${state.targetDir} displaying the original website's content.`,
       },
       "build:repair": {
