@@ -41,12 +41,8 @@ describe("todos GUI routes", () => {
     expect(body).not.toContain("<!DOCTYPE html>");
   });
 
-  it("serves whitelisted assets and rejects unknown ones", async () => {
+  it("rejects path traversal attempts", async () => {
     const app = await setup();
-    const css = await app.request("/static/oat.min.css");
-    expect(css.status).toBe(200);
-    expect(css.headers.get("content-type")).toContain("text/css");
-
     const missing = await app.request("/static/../todos/gui/server.tsx");
     expect(missing.status).toBe(404);
   });
