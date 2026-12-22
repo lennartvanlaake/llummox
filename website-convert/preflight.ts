@@ -15,7 +15,6 @@ type PreflightEntry = {
   count: number;
   combinedSize: string;
   keyFile?: string;
-  children?: PreflightEntry[];
 };
 
 export type PreflightSummary = {
@@ -124,10 +123,6 @@ const PREFLIGHT_SCHEMA = {
           count: { type: "number" },
           combinedSize: { type: "string" },
           keyFile: { type: "string" },
-          children: {
-            type: "array",
-            items: { $ref: "#" },
-          },
         },
         required: ["path", "count", "combinedSize"],
       },
@@ -149,11 +144,10 @@ ${list}
 Produce a compact tree that merges related groups and nests them by directory. Rules:
 - Single files (count=1) with distinct purpose (index.html, config files) should be listed on their own line with the full filename as path.
 - Groups of files that clearly belong together (e.g. article_01.html – article_200.html) should stay grouped with a wildcard pattern.
-- Directories that only contain groups should become tree nodes with children.
 - For each entry, pick a representative keyFile (e.g. "person_1.html" for "person_*.html") so a researcher can sample it.
 - totalSize must be a human string like "4.2K", "1.5M".
 
-Output a tree showing the structure at a glance, and a short summary paragraph for prompt injection.`;
+Output a tree showing the structure at a glance, and a very short summary paragraph.`;
 }
 
 export async function runPreflight(

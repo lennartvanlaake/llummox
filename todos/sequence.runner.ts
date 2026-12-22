@@ -61,10 +61,25 @@ async function* yieldStep(
         ? `${entry.prompt}\n\n[Retry attempt ${attempt}/${maxAttempts}]`
         : entry.prompt;
 
+    // Include preflight data in task input so the decomposer can see it
+    const preflight = workspace.get("preflight") as Record<string, unknown> | undefined;
+    const preflightKey = entry.preset.label ?? label;
+    const hasPreflight = preflight && preflightKey in preflight;
+    const input = hasPreflight
+      ? { ...entry.input, preflight }
+      : entry.input;
+
+    // Automatically inject a note about where preflight data lives
+    const preflightNote = hasPreflight
+      ? `\n\nPreflight data for step "${label}" is already computed and available ` +
+        `in TASK INPUT under "preflight.${preflightKey}". ` +
+        `Do NOT create subtasks to extract, summarize, or compute preflight data.`
+      : "";
+
     const output = yield ({
       ...entry.preset,
-      prompt,
-      input: entry.input,
+      prompt: prompt + preflightNote,
+      input,
     });
 
     if (output.blocked) {

@@ -44,8 +44,8 @@ export async function plan(state: MainStateTypeOut) {
 Your job is to get the information needed to plan this project.
 The website is downloaded to ${state.originDir}.
 
-Use the preflight summary to gauge the site's scale and structure before planning subtasks.
-Target the summary and the key files it mentions.
+Use the preflight survey to gauge the site's scale and structure before planning subtasks.
+Target the key files it mentions.
 
 EXCLUSIVELY look at files in this tree; assume it is complete. Ignore css, links and js for now.
 Produce a layout, structure and page inventory suitable for the result schema.`,
