@@ -121,8 +121,9 @@ export function createMergedProxy(
 
         // Later paths override earlier ones on key conflict
         for (let i = targets.length - 1; i >= 0; i--) {
-          if (key in targets[i]) {
-            return (targets[i] as Record<string, unknown>)[key];
+          const t = targets[i]!;
+          if (key in t) {
+            return (t as Record<string, unknown>)[key];
           }
         }
 
@@ -139,7 +140,7 @@ export function createMergedProxy(
       has(_t, key) {
         if (typeof key !== "string") return false;
         for (let i = targets.length - 1; i >= 0; i--) {
-          if (key in targets[i]) return true;
+          if (key in targets[i]!) return true;
         }
         return false;
       },

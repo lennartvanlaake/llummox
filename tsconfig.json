@@ -29,6 +29,11 @@
   "exclude": [
     "**/node_modules/**",
     "**/projects/**",
-    "**/knowledge/**"
+    "**/knowledge/**",
+    "shared/integration/",
+    "shared/scout/",
+    "shared/toolTester.ts",
+    "todos/integration/",
+    "website-convert/**/target/"
   ]
 }

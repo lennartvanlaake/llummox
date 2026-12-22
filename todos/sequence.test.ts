@@ -175,7 +175,7 @@ describe("runSequence", () => {
             { preset: { schema: "type S = {}" }, prompt: "repair" },
             { preset: { schema: "type S = {}" }, prompt: "validate" },
           ],
-          loop: { max: 3, until: (r) => r[1].checksSucceeded },
+          loop: { max: 3, until: (r) => r[1]?.checksSucceeded ?? false },
         },
       },
     });

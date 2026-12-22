@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { setupDatabase } from "../db.ts";
-import { createApp } from "./app.tsx";
+import { createTodosApp } from "./app.tsx";
 import type { TaskEvent } from "./board/events.ts";
 import { watchTaskEvents } from "./board/events.ts";
 import { renderTaskEvents } from "./board/live.tsx";
@@ -30,7 +30,7 @@ function refresh(events: TaskEvent[]) {
 }
 
 const stopWatching = watchTaskEvents(dbPath, refresh);
-const server = Bun.serve({ port, fetch: createApp(clients).fetch });
+const server = Bun.serve({ port, fetch: createTodosApp(clients).fetch });
 
 console.log(
   `Todos GUI on http://localhost:${server.port} (db: ${dbPath})`,

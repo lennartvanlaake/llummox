@@ -36,7 +36,7 @@ export type BoundTool = {
 
 export type BindingSet = {
   tools: BoundTool[];
-  direct: Record<string, (...args: unknown[]) => unknown>;
+  direct: Record<string, unknown>;
   namespace: Record<string, (...args: unknown[]) => unknown>;
   runtime: ToolRuntime;
 };

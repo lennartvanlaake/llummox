@@ -1,4 +1,6 @@
-export type { BoardClient, Clients } from "./utilities/events.ts";
+import type { Hono } from "hono";
+import type { BoardClient, Clients } from "./utilities/events.ts";
+export type { BoardClient, Clients };
 
 export type TaskEvent = {
   id: number;

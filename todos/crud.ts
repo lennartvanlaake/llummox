@@ -59,7 +59,7 @@ function parseSubtask(row: SubtaskDbRow): SubtasksRow {
     output: parseJson(output),
     error: row.error ?? null,
     attempts: row.attempts ?? 0,
-    workspace: row.workspace ? parseJson(row.workspace) : null,
+    workspace: row.workspace ? (parseJson(row.workspace) as string | string[] | null) : null,
   };
 }
 

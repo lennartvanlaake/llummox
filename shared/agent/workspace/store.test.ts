@@ -42,7 +42,7 @@ describe("resolvePath", () => {
       "tasks.research.subtasks[0].output",
     );
     expect(keys).toEqual(["tasks", "research", "subtasks", "0", "output"]);
-    expect(target).toBe(root.tasks.research.subtasks[0].output);
+    expect(target).toBe(root.tasks.research.subtasks[0]!.output);
   });
 
   test("throws on null/undefined intermediate", () => {
@@ -253,7 +253,7 @@ describe("WorkspaceStore", () => {
     const serialized = store.serialize();
     expect(serialized.originDir).toBeDefined();
     expect(serialized.research).toBeDefined();
-    expect(serialized.research.producedBy).toBe("research-task");
+    expect(serialized.research!.producedBy).toBe("research-task");
 
     // Fresh store loads serialized data
     const store2 = new WorkspaceStore();

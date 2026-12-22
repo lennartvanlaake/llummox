@@ -60,17 +60,18 @@ describe("shared trace DB", () => {
 
     const rows = conn.query("SELECT * FROM llm_calls").all() as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
-    expect(rows[0].sessionId).toBe("ses-1");
-    expect(rows[0].phase).toBe("execute");
-    expect(rows[0].taskId).toBe("task-1");
-    expect(rows[0].subtaskId).toBe("sub-1");
-    expect(rows[0].projectId).toBe("proj-1");
-    expect(rows[0].model).toBe("test-model");
-    expect(rows[0].promptTokens).toBe(10);
-    expect(rows[0].completionTokens).toBe(5);
-    expect(rows[0].totalTokens).toBe(15);
-    expect(rows[0].durationMs).toBe(123);
-    expect(rows[0].createdAt).toBeGreaterThan(0);
+    const row = rows[0]!;
+    expect(row.sessionId).toBe("ses-1");
+    expect(row.phase).toBe("execute");
+    expect(row.taskId).toBe("task-1");
+    expect(row.subtaskId).toBe("sub-1");
+    expect(row.projectId).toBe("proj-1");
+    expect(row.model).toBe("test-model");
+    expect(row.promptTokens).toBe(10);
+    expect(row.completionTokens).toBe(5);
+    expect(row.totalTokens).toBe(15);
+    expect(row.durationMs).toBe(123);
+    expect(row.createdAt).toBeGreaterThan(0);
   });
 
   test("nulls for optional fields", () => {
@@ -89,13 +90,14 @@ describe("shared trace DB", () => {
 
     const rows = conn.query("SELECT * FROM llm_calls").all() as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
-    expect(rows[0].taskId).toBeNull();
-    expect(rows[0].subtaskId).toBeNull();
-    expect(rows[0].projectId).toBeNull();
-    expect(rows[0].promptTokens).toBeNull();
-    expect(rows[0].completionTokens).toBeNull();
-    expect(rows[0].totalTokens).toBeNull();
-    expect(rows[0].durationMs).toBeNull();
+    const row = rows[0]!;
+    expect(row.taskId).toBeNull();
+    expect(row.subtaskId).toBeNull();
+    expect(row.projectId).toBeNull();
+    expect(row.promptTokens).toBeNull();
+    expect(row.completionTokens).toBeNull();
+    expect(row.totalTokens).toBeNull();
+    expect(row.durationMs).toBeNull();
   });
 
   test("run is a no-op when DB is not set up", () => {

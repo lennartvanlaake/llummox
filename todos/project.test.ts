@@ -218,7 +218,7 @@ describe("runProject", () => {
     });
 
     expect(outputs).toHaveLength(1);
-    expect(outputs[0].data).toEqual({ result: "ok" });
+    expect(outputs[0]!.data).toEqual({ result: "ok" });
   });
 
   it("throws if project does not exist", async () => {
@@ -245,8 +245,8 @@ describe("runProject", () => {
       yield { prompt: "build", schema: "type Schema = {}" };
     });
 
-    expect(specs[0].projectId).toBe(p.id);
-    expect(specs[1].projectId).toBe(p.id);
+    expect(specs[0]!.projectId).toBe(p.id);
+    expect(specs[1]!.projectId).toBe(p.id);
   });
 
   it("onTaskComplete callback stops sequence when returning true", async () => {
@@ -301,7 +301,7 @@ describe("runProject", () => {
     });
 
     expect(received).toHaveLength(1);
-    expect(received[0].data).toEqual({ value: 42 });
+    expect(received[0]!.data).toEqual({ value: 42 });
   });
 
   it("reads current ctx.data from inside the generator body", async () => {

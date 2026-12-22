@@ -18,10 +18,10 @@ export type { TaskCheck, TaskCheckContext, CheckOutcome, CheckResult } from "./c
 export type { AgentOptions, TaskConfig, TaskSpec, TaskRunnerDefaults, TaskOutput } from "./config";
 
 export function createTaskRunner(
-  client: import("./task-config").TaskConfig["client"],
-  defaults: import("./task-config").TaskRunnerDefaults = {},
+  client: import("./config").TaskConfig["client"],
+  defaults: import("./config").TaskRunnerDefaults = {},
 ) {
-  return (spec: import("./task-config").TaskSpec) =>
+  return (spec: import("./config").TaskSpec) =>
     doTask({
       ...defaults,
       ...spec,
@@ -34,8 +34,8 @@ export function createTaskRunner(
 }
 
 export async function doTask(
-  inputConfig: import("./task-config").TaskConfig,
-): Promise<import("./task-config").TaskOutput> {
+  inputConfig: import("./config").TaskConfig,
+): Promise<import("./config").TaskOutput> {
   const config = resolveTaskConfig(inputConfig);
   const sessionId = crypto.randomUUID();
   const task = createTask({

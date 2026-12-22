@@ -103,17 +103,18 @@ describe("LlamaClient", () => {
 
     const rows = conn.query("SELECT * FROM llm_calls").all() as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
-    expect(rows[0].sessionId).toBe("test-ses");
-    expect(rows[0].phase).toBe("execute");
-    expect(rows[0].taskId).toBe("t-1");
-    expect(rows[0].subtaskId).toBe("s-1");
-    expect(rows[0].model).toBe("trace-test");
-    expect(rows[0].promptTokens).toBe(5);
-    expect(rows[0].completionTokens).toBe(3);
-    expect(rows[0].totalTokens).toBe(8);
-    expect(rows[0].durationMs).toBeGreaterThanOrEqual(0);
-    expect(rows[0].messages).toContain("trace me");
-    expect(rows[0].response).toContain("traced reply");
+    const row = rows[0]!;
+    expect(row.sessionId).toBe("test-ses");
+    expect(row.phase).toBe("execute");
+    expect(row.taskId).toBe("t-1");
+    expect(row.subtaskId).toBe("s-1");
+    expect(row.model).toBe("trace-test");
+    expect(row.promptTokens).toBe(5);
+    expect(row.completionTokens).toBe(3);
+    expect(row.totalTokens).toBe(8);
+    expect(row.durationMs).toBeGreaterThanOrEqual(0);
+    expect(row.messages).toContain("trace me");
+    expect(row.response).toContain("traced reply");
 
     conn.close();
     rmSync(dbPath, { force: true });

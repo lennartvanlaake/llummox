@@ -41,7 +41,7 @@ export function subtasksPrompt(taskId: string) {
   return json(listSubtasks(taskId).map(subtaskSummary), 20000);
 }
 
-export function taskOutput(taskId: string): import("./task-config").TaskOutput {
+export function taskOutput(taskId: string): import("./config").TaskOutput {
   const task = getTask(taskId);
   if (!task) {
     throw new Error(`Task ${taskId} disappeared`);

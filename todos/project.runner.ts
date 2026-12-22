@@ -66,7 +66,7 @@ export async function runProject(
       ...spec,
       input: mergedInput,
       projectId,
-      taskLabel: spec.label ?? spec.projectId ?? projectId,
+      taskLabel: spec.taskLabel ?? spec.projectId ?? projectId,
       workspace,
     });
 
