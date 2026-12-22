@@ -107,6 +107,12 @@ export function renderTodoManagerTools(taskId: string, schema?: string) {
       kind: Type.Optional(Type.String()),
       input: Type.Optional(JsonObject),
       reportSchema: Type.Optional(Type.String()),
+      workspace: Type.Optional(
+        Type.Union([Type.String(), Type.Array(Type.String())], {
+          description:
+            "Workspace path for scoped data access, e.g. 'tasks.research.output' or [\"tasks.research.output\", \"tasks.targetResearch.output\"]. Use '.' for full read-only access.",
+        }),
+      ),
     }),
     execute: async (params) => {
       try {
@@ -118,6 +124,7 @@ export function renderTodoManagerTools(taskId: string, schema?: string) {
           kind: params.kind,
           input: params.input,
           schema: params.reportSchema ?? "",
+          workspace: params.workspace,
         });
         return toToolResult(`Created subtask ${subtask.id}.`);
       } catch (e) {
@@ -162,6 +169,12 @@ export function renderDecomposerTools(
             "TS schema for the worker result, e.g. `type Schema = { url: string }`.",
         }),
       ),
+      workspace: Type.Optional(
+        Type.Union([Type.String(), Type.Array(Type.String())], {
+          description:
+            "Workspace path for scoped data access, e.g. 'tasks.research.output' or [\"tasks.research.output\", \"tasks.targetResearch.output\"]. Use '.' for full read-only access. The worker's `workspace` global will be scoped to this path.",
+        }),
+      ),
     }),
     execute: async (params) => {
       try {
@@ -174,6 +187,7 @@ export function renderDecomposerTools(
           order: params.order,
           schema: params.reportSchema ?? "",
           status: SubtaskStatus.proposed,
+          workspace: params.workspace,
         });
         return toToolResult(
           `Created proposed subtask ${subtask.id} at order ${subtask.order}.`,
@@ -196,6 +210,9 @@ export function renderDecomposerTools(
       input: Type.Optional(JsonObject),
       order: Type.Optional(Type.Integer()),
       reportSchema: Type.Optional(Type.String()),
+      workspace: Type.Optional(
+        Type.Union([Type.String(), Type.Array(Type.String())]),
+      ),
     }),
     execute: async (params) => {
       try {
@@ -215,6 +232,9 @@ export function renderDecomposerTools(
           ...(params.order !== undefined ? { order: params.order } : {}),
           ...(params.reportSchema !== undefined
             ? { schema: params.reportSchema }
+            : {}),
+          ...(params.workspace !== undefined
+            ? { workspace: params.workspace }
             : {}),
         });
         return toToolResult("updated");

@@ -8,6 +8,7 @@ SET status = :status,
     output = :output,
     attempts = :attempts,
     error = :error,
-    "order" = :order
+    "order" = :order,
+    workspace = :workspace
 WHERE id = :id
 RETURNING *;

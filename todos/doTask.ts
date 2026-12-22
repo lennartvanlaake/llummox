@@ -4,6 +4,8 @@ import { parseTsSchema } from "../shared/agent/core/schema";
 import { structured } from "../shared/agent/core/structured";
 import { stringEnum, Type } from "../shared/agent/core/tool";
 import type { AnyTool, ChatClient, TraceCtx } from "../shared/agent/core/types";
+import { createCodeActAgent } from "../shared/agent/codeact/agent";
+import { WorkspaceStore } from "../shared/agent/workspace/store";
 import { SubtaskStatus, TaskStatus } from "./constants";
 import {
   createTask,
@@ -74,6 +76,10 @@ export type TaskConfig = {
   cwd?: string;
   /** Optional project this task belongs to (for grouped data accumulation). */
   projectId?: string;
+  /** Label used for workspace.tasks.{label}. Defaults to the task's projectId or "task". */
+  taskLabel?: string;
+  /** Shared workspace store for cross-task data. */
+  workspace?: WorkspaceStore;
   worker?: AgentOptions;
   decomposer?: AgentOptions;
   merger?: AgentOptions;
@@ -97,6 +103,7 @@ type ResolvedTaskConfig = TaskConfig & {
   maxReplans: number;
   replanEvery: number;
   inputMaxChars: number;
+  taskLabel: string;
 };
 
 export type TaskSpec = Omit<TaskConfig, "client">;
@@ -117,6 +124,7 @@ function resolveTaskConfig(config: TaskConfig): ResolvedTaskConfig {
     maxReplans: config.maxReplans ?? 6,
     replanEvery: config.replanEvery ?? 6,
     inputMaxChars: config.inputMaxChars ?? 20_000,
+    taskLabel: config.taskLabel ?? config.projectId ?? "task",
   };
 }
 
@@ -327,12 +335,23 @@ async function runTaskChecks(task: TasksRow, config: ResolvedTaskConfig) {
   }
 }
 
-function createWorker(taskId: string, subtask: SubtasksRow, config: ResolvedTaskConfig) {
+function createWorker(
+  taskId: string,
+  subtask: SubtasksRow,
+  config: ResolvedTaskConfig,
+  workspaceView?: object,
+  workspaceScope?: string,
+) {
   const workerTools = renderTodoWorkerTools(
     subtask.id,
     subtask.schema ?? undefined,
   );
-  return createReActAgent({
+
+  const scopeInfo = workspaceScope
+    ? `\n\nWORKSPACE: scoped to "${workspaceScope}". Read data via \`workspace.{key}\`. Read-only.`
+    : "";
+
+  return createCodeActAgent({
     client: config.client,
     cwd: config.worker.cwd ?? config.cwd,
     tools: [
@@ -340,10 +359,11 @@ function createWorker(taskId: string, subtask: SubtasksRow, config: ResolvedTask
       workerTools.reportBlock,
       ...(config.worker.tools ?? []),
     ],
-    systemPrompt: `${workerSystemPrompt} ${config.worker.systemPromptAppend ?? ""}`,
+    systemPrompt: `${workerSystemPrompt}${scopeInfo} ${config.worker.systemPromptAppend ?? ""}`,
     maxSteps: config.worker.maxSteps ?? 14,
     temperature: config.worker.temperature,
     maxTokens: config.worker.maxTokens,
+    workspace: workspaceView,
   });
 }
 
@@ -357,6 +377,16 @@ async function executeSubtask(
     attempts: subtask.attempts + 1,
     error: null,
   });
+
+  // Create scoped workspace view if the subtask has a workspace path
+  let workspaceView: object | undefined;
+  let workspaceScope: string | undefined;
+  if (subtask.workspace && config.workspace) {
+    workspaceScope = Array.isArray(subtask.workspace)
+      ? subtask.workspace.join(", ")
+      : subtask.workspace;
+    workspaceView = config.workspace.createScope(subtask.workspace);
+  }
 
   const view = dataView(config, task.data, subtask);
   const prompt = `TASK CONTEXT ONLY: ${task.prompt}
@@ -372,7 +402,13 @@ ${subtask.error ? `PRIOR ERROR: ${subtask.error}` : ""}
 Report your structured result with the result tool. If the subtask is wrong or impossible, report a blocking issue.`;
 
   try {
-    await createWorker(task.id, subtask, config).prompt(prompt);
+    await createWorker(
+      task.id,
+      subtask,
+      config,
+      workspaceView,
+      workspaceScope,
+    ).prompt(prompt);
   } catch (error) {
     updateSubtask(subtask.id, {
       status: SubtaskStatus.failed,
@@ -394,6 +430,17 @@ Report your structured result with the result tool. If the subtask is wrong or i
 
   if (after.status === SubtaskStatus.done) {
     await runSubtaskChecks(task, after, config);
+
+    // Push completed subtask to workspace task record
+    if (config.workspace) {
+      config.workspace.pushSubtask(config.taskLabel, {
+        id: after.id,
+        title: after.title,
+        kind: after.kind ?? "",
+        output: after.output,
+        error: after.error ?? undefined,
+      });
+    }
   }
 }
 
@@ -593,7 +640,9 @@ For every subtask:
 - description: one worker-sized job with acceptance criteria;
 - input: the smallest JSON object that worker needs, copied from task input;
 - kind: one allowed kind;
-- reportSchema: TS schema for the worker's structured result.
+- reportSchema: TS schema for the worker's structured result;
+- workspace: path to workspace data the worker needs, e.g. "tasks.research.output".
+  Omit if the worker doesn't need workspace access.
 Do not execute the work. Do not repeat one subtask's job in another.`;
 }
 
@@ -733,6 +782,29 @@ Rules:
   return data;
 }
 
+/**
+ * Generate a concise plaintext summary of a completed task's output.
+ */
+async function generateTaskSummary(
+  task: TasksRow,
+  config: ResolvedTaskConfig,
+): Promise<string> {
+  try {
+    const result = await structured<{ summary: string }>({
+      client: config.client,
+      schema: parseTsSchema("type Schema = { summary: string }"),
+      system:
+        "Summarize the task output concisely in 1-3 sentences. Include key numbers and findings.",
+      prompt: `Task: ${task.prompt}\n\nOutput:\n${JSON.stringify(task.data, null, 2)}`,
+      temperature: 0.3,
+      retries: 0,
+    });
+    return result.summary;
+  } catch {
+    return `${task.prompt.slice(0, 80)}… (${Object.keys(task.data ?? {}).length} keys)`;
+  }
+}
+
 function trace(
   client: ChatClient,
   sessionId: string,
@@ -757,6 +829,11 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
     projectId: config.projectId ?? null,
   });
   updateTask(task.id, { status: TaskStatus["in-progress"] });
+
+  // Initialize workspace task record
+  if (config.workspace) {
+    config.workspace.initTask(config.taskLabel);
+  }
 
   try {
     trace(config.client, sessionId, "plan", { taskId: task.id });
@@ -824,6 +901,23 @@ export async function doTask(inputConfig: TaskConfig): Promise<TaskOutput> {
     if (afterMerge.status !== TaskStatus.blocked) {
       trace(config.client, sessionId, "check", { taskId: task.id });
       await runTaskChecks(afterMerge, config);
+    }
+
+    // Store task output in workspace and generate summary
+    if (config.workspace && afterMerge.status !== TaskStatus.blocked) {
+      config.workspace.setTaskOutput(config.taskLabel, afterMerge.data);
+
+      // Generate LLM summary
+      try {
+        const summary = await generateTaskSummary(afterMerge, config);
+        config.workspace.setTaskSummary(config.taskLabel, summary);
+      } catch {
+        // Summary is optional — don't fail the task if it errors
+        config.workspace.setTaskSummary(
+          config.taskLabel,
+          `${config.taskLabel}: ${afterMerge.status}`,
+        );
+      }
     }
 
     return taskOutput(task.id);

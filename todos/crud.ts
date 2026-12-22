@@ -20,9 +20,10 @@ type TaskDbRow = Omit<TasksRow, "data" | "validation"> & {
   validation: string | null;
 };
 
-type SubtaskDbRow = Omit<SubtasksRow, "input" | "output"> & {
+type SubtaskDbRow = Omit<SubtasksRow, "input" | "output" | "workspace"> & {
   input: string | null;
   output: string | null;
+  workspace: string | null;
   /** Legacy column kept for databases created before 002. */
   result?: string | null;
 };
@@ -58,6 +59,7 @@ function parseSubtask(row: SubtaskDbRow): SubtasksRow {
     output: parseJson(output),
     error: row.error ?? null,
     attempts: row.attempts ?? 0,
+    workspace: row.workspace ? parseJson(row.workspace) : null,
   };
 }
 
@@ -211,6 +213,7 @@ export function createSubtask(values: NewSubtask) {
     attempts: values.attempts ?? 0,
     error: values.error ?? null,
     order: values.order ?? next.order,
+    workspace: stringifyJson(values.workspace),
   })!;
 
   return parseSubtask(row);
@@ -234,6 +237,7 @@ export function updateSubtask(id: string, input: SubtaskUpdate) {
     attempts: merged.attempts ?? 0,
     error: merged.error ?? null,
     order: merged.order,
+    workspace: stringifyJson(merged.workspace),
   })!;
 
   syncTaskStatus(subtask.taskId);

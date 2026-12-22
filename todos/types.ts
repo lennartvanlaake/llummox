@@ -26,6 +26,7 @@ export type SubtasksRow = {
   error: string | null;
   createdAt: number;
   order: number;
+  workspace?: string | string[] | null;
 };
 
 export type TaskEventRow = {
@@ -74,6 +75,8 @@ export type NewSubtask = {
   attempts?: number;
   error?: string | null;
   order?: number;
+  /** Workspace path(s) for scoped data access. */
+  workspace?: string | string[] | null;
 };
 
 export type SubtaskUpdate = Partial<
@@ -89,6 +92,7 @@ export type SubtaskUpdate = Partial<
     | "attempts"
     | "error"
     | "order"
+    | "workspace"
   >
 >;
 

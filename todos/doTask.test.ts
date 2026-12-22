@@ -8,6 +8,7 @@ import type {
 import { getTask, listSubtasks, listTasks } from "./crud";
 import { setupDatabase } from "./db";
 import { doTask, createTaskRunner, type TaskCheck } from "./doTask";
+import { WorkspaceStore } from "../shared/agent/workspace/store";
 
 const schema = "type Schema = { summary: string }";
 const subtaskSchema = "type Schema = { summary: string }";
@@ -66,6 +67,7 @@ class ScriptedClient implements ChatClient {
     const body = text(messages);
     const toolNames = options.tools?.map((tool) => tool.function.name) ?? [];
 
+    // Structured output calls (merger, plan review)
     if (options.responseFormat?.type === "json_schema") {
       const jsonSchema = options.responseFormat.json_schema
         .schema as Record<string, unknown>;
@@ -78,30 +80,32 @@ class ScriptedClient implements ChatClient {
       return response(JSON.stringify({ summary: "merged" }));
     }
 
-    if (toolNames.includes("Report subtask result")) {
+    // Worker call (CodeAct) — detect by worker prompt pattern
+    if (body.includes("Report your structured result")) {
       const index = this.workerCalls++;
       if (index === 0 && this.mode !== "happy" && this.mode !== "check-fail") {
-        return response("", [
-          call("Report blocking issue", {
-            blockedReason: "This subtask does not match the source.",
-          }),
-        ]);
+        return response(
+          '```js\nawait reportBlockingIssue({ blockedReason: "This subtask does not match the source." });\n```',
+        );
       }
       if (index === 0 && this.mode === "check-fail") {
-        return response("", [
-          call("Report subtask result", {
-            resultJSON: JSON.stringify({ summary: "bad" }),
-          }),
-        ]);
+        return response(
+          '```js\nawait reportSubtaskResult({ resultJSON: \'{"summary":"bad"}\' });\n```',
+        );
       }
-      return response("", [
-        call("Report subtask result", {
-          resultJSON: JSON.stringify({ summary: "good" }),
-        }),
-      ]);
+      return response(
+        '```js\nawait reportSubtaskResult({ resultJSON: \'{"summary":"good"}\' });\n```',
+      );
     }
 
-    if (toolNames.includes("Create subtask")) {
+    // Decomposer call (ReAct) — detect by tools or prompt pattern
+    if (
+      toolNames.includes("Create subtask") ||
+      body.includes("Create an ordered plan") ||
+      body.includes("Replan this task") ||
+      body.includes("Your plan failed") ||
+      body.includes("Your replan failed")
+    ) {
       this.decomposerCalls++;
       const replan = body.includes("Replan this task");
       const hasToolResult = messages.some((message) => message.role === "tool");
@@ -157,7 +161,11 @@ const passingTaskCheck: TaskCheck = {
   run: () => ({ passed: true, details: "ok" }),
 };
 
-function config(client: ChatClient, checks: TaskCheck[] = [passingTaskCheck]) {
+function config(
+  client: ChatClient,
+  checks: TaskCheck[] = [passingTaskCheck],
+  extra?: { workspace?: WorkspaceStore; taskLabel?: string },
+) {
   return {
     client,
     cwd: "/tmp",
@@ -167,6 +175,8 @@ function config(client: ChatClient, checks: TaskCheck[] = [passingTaskCheck]) {
     kinds: ["page"],
     checks,
     maxReplans: 4,
+    taskLabel: extra?.taskLabel ?? "test",
+    workspace: extra?.workspace,
     worker: { cwd: "/tmp" },
     decomposer: { cwd: "/tmp" },
   };
@@ -258,5 +268,40 @@ describe("doTask", () => {
 
     expect(output.checksSucceeded).toBe(true);
     expect(getTask(output.taskId)?.status).toBe("done");
+  });
+
+  test("workspace task record is populated after completion", async () => {
+    const workspace = new WorkspaceStore({ source: "index.html" });
+    const output = await doTask(
+      config(new ScriptedClient("happy"), [passingTaskCheck], { workspace }),
+    );
+
+    expect(output.checksSucceeded).toBe(true);
+
+    const tasks = workspace.getRoot().tasks as Record<string, any>;
+    expect(tasks.test).toBeDefined();
+    expect(tasks.test.output).toBeDefined();
+    expect(tasks.test.output.summary).toBe("merged");
+    expect(tasks.test.subtasks).toHaveLength(1);
+    expect(tasks.test.subtasks[0].title).toBe("First");
+    expect(tasks.test.subtasks[0].output).toEqual({ summary: "good" });
+    expect(tasks.test.summary).toBeTruthy();
+  });
+
+  test("workspace with scoped subtask paths", async () => {
+    const workspace = new WorkspaceStore({ source: "index.html" });
+
+    // ScriptedClient always creates subtasks without workspace field,
+    // so this verifies the store is plumbed through without errors
+    const output = await doTask(
+      config(new ScriptedClient("happy"), [passingTaskCheck], { workspace }),
+    );
+
+    expect(output.checksSucceeded).toBe(true);
+
+    // Workspace should have the task record
+    const tasks = workspace.getRoot().tasks as Record<string, any>;
+    expect(tasks.test).toBeDefined();
+    expect(tasks.test.output).toEqual({ summary: "merged" });
   });
 });

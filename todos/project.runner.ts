@@ -1,4 +1,5 @@
 import { updateProject, getProject } from "./crud.ts";
+import { WorkspaceStore } from "../shared/agent/workspace/store.ts";
 import type { TaskOutput, TaskSpec } from "./doTask.ts";
 
 /**
@@ -41,6 +42,14 @@ export async function runProject(
   if (!project) throw new Error(`Project ${projectId} not found`);
 
   const ctx: ProjectContext = { projectId, data: project.data };
+
+  // Create shared workspace store, initialized from project data
+  const workspace = new WorkspaceStore(
+    typeof project.data === "object" && project.data !== null
+      ? (project.data as Record<string, unknown>)
+      : undefined,
+  );
+
   const gen = body(ctx);
 
   let prevOutput: TaskOutput | undefined;
@@ -53,7 +62,13 @@ export async function runProject(
     const spec = result.value;
     // Merge project data as input base, spec.input overrides
     const mergedInput = { ...(ctx.data as object), ...(spec.input as object) };
-    prevOutput = await runner({ ...spec, input: mergedInput, projectId });
+    prevOutput = await runner({
+      ...spec,
+      input: mergedInput,
+      projectId,
+      taskLabel: spec.label ?? spec.projectId ?? projectId,
+      workspace,
+    });
 
     // Merge task output back into project data
     const newData = { ...(ctx.data as object), ...(prevOutput.data as object) };

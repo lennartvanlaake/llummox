@@ -51,10 +51,14 @@ export type CodeActAgentConfig = Omit<ReActAgentConfig, "loop" | "tools"> & {
   timeoutMs?: number;
   hooks?: CodeActHooks;
   repl?: ReplFactory;
+  /** Object injected as the `workspace` global in the REPL sandbox. */
+  workspace?: object;
 };
 
 export type CodeActLoopOptions = {
   hooks?: CodeActHooks;
   timeoutMs?: number;
   repl?: ReplFactory;
+  /** Object injected as the `workspace` global in the REPL sandbox. */
+  workspace?: object;
 };

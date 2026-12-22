@@ -51,6 +51,9 @@ export async function codeActLoop(
 ): Promise<AgentRunResult> {
   const hooks = options.hooks ?? defaultHooks;
   const bindings = bindTools(context.tools, { cwd: context.cwd, hooks });
+  if (options.workspace) {
+    bindings.direct.workspace = options.workspace;
+  }
   const repl = options.repl?.(bindings, hooks) ?? createRepl(bindings, hooks);
   const docs = renderToolDocs(bindings.tools);
   const history = context.messages;
