@@ -323,3 +323,14 @@ export function listProjects() {
 export function listProjectTasks(projectId: string): TasksRow[] {
   return all<TaskDbRow>("tasks/listByProject.sql", { projectId }).map(parseTask);
 }
+
+/** Returns labels of all done tasks for a project, from the stored `_stepLabel` in data. */
+export function getCompletedSteps(projectId: string): string[] {
+  return listProjectTasks(projectId)
+    .filter((t) => t.status === "done")
+    .map((t) => {
+      const data = t.data as Record<string, unknown>;
+      return typeof data?._stepLabel === "string" ? data._stepLabel : null;
+    })
+    .filter((s): s is string => s !== null);
+}

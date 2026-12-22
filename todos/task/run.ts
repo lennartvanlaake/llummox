@@ -40,7 +40,7 @@ export async function doTask(
   const sessionId = crypto.randomUUID();
   const task = createTask({
     prompt: config.prompt,
-    data: config.input ?? {},
+    data: { ...(config.input ?? {}), _stepLabel: config.taskLabel },
     projectId: config.projectId ?? null,
   });
   updateTask(task.id, { status: TaskStatus["in-progress"] });
