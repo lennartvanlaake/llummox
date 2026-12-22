@@ -101,7 +101,7 @@ describe("Board rendering", () => {
     expect(html).toContain('<html lang="en">');
     expect(html).not.toContain("<!DOCTYPE html>");
     expect(html).toContain('hx-ext="sse"');
-    expect(html).toContain('sse-connect="/events"');
+    expect(html).toContain('sse-connect="/todos/events"');
     expect(html).toContain('sse-swap="board"');
     expect(html).toContain('sse-swap="task"');
     expect(html).toContain('hx-swap="none"');

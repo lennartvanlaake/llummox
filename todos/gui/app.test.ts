@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createSubtask, createTask, updateSubtask } from "../crud.ts";
 import { setupDatabase } from "../db.ts";
-import { createApp } from "./app.tsx";
+import { createTodosApp } from "./app.tsx";
 import { createClients } from "./utilities/events.ts";
 
 async function setup() {
@@ -13,7 +13,7 @@ async function setup() {
     description: "Show the subtask details",
   });
   await updateSubtask(subtask.id, { status: "in-progress" });
-  return createApp(createClients());
+  return createTodosApp(createClients());
 }
 
 describe("todos GUI routes", () => {
@@ -27,7 +27,7 @@ describe("todos GUI routes", () => {
     expect(body).toContain("<!DOCTYPE html>");
     expect(body).toContain("Build &lt;board&gt;");
     expect(body).toContain("Render &lt;subtask&gt;");
-    expect(body).toContain('sse-connect="/events"');
+    expect(body).toContain('sse-connect="/todos/events"');
   });
 
   it("serves the board fragment", async () => {
