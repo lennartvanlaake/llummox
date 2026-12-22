@@ -1,0 +1,121 @@
+import { createCodeActAgent } from "../../../shared/agent/codeact/agent";
+import { SubtaskStatus } from "../../constants";
+import { getSubtask, updateSubtask } from "../../crud";
+import { renderTodoWorkerTools } from "../../tools";
+import type { ResolvedTaskConfig } from "../config";
+import type { SubtasksRow, TasksRow } from "../../types";
+import { json, errorText } from "../utils";
+import { runSubtaskChecks } from "./checks";
+
+const workerSystemPrompt = `You are a worker. Execute exactly one subtask and report structured JSON.
+Use only the provided input and task context. Do not do work outside your subtask.
+If the subtask cannot be completed, report the blocking issue.`;
+
+function createWorker(
+  taskId: string,
+  subtask: SubtasksRow,
+  config: ResolvedTaskConfig,
+  workspaceView?: object,
+  workspaceScope?: string,
+) {
+  const workerTools = renderTodoWorkerTools(
+    subtask.id,
+    subtask.schema ?? undefined,
+  );
+
+  const scopeInfo = workspaceScope
+    ? `\n\nWORKSPACE: scoped to "${workspaceScope}". Read data via \`workspace.{key}\`. Read-only.`
+    : "";
+
+  return createCodeActAgent({
+    client: config.client,
+    cwd: config.worker.cwd ?? config.cwd,
+    tools: [
+      workerTools.workerResultTool,
+      workerTools.reportBlock,
+      ...(config.worker.tools ?? []),
+    ],
+    systemPrompt: `${workerSystemPrompt}${scopeInfo} ${config.worker.systemPromptAppend ?? ""}`,
+    maxSteps: config.worker.maxSteps ?? 14,
+    temperature: config.worker.temperature,
+    maxTokens: config.worker.maxTokens,
+    workspace: workspaceView,
+  });
+}
+
+export async function executeSubtask(
+  task: TasksRow,
+  subtask: SubtasksRow,
+  config: ResolvedTaskConfig,
+) {
+  updateSubtask(subtask.id, {
+    status: SubtaskStatus["in-progress"],
+    attempts: subtask.attempts + 1,
+    error: null,
+  });
+
+  // Create scoped workspace view if the subtask has a workspace path
+  let workspaceView: object | undefined;
+  let workspaceScope: string | undefined;
+  if (subtask.workspace && config.workspace) {
+    workspaceScope = Array.isArray(subtask.workspace)
+      ? subtask.workspace.join(", ")
+      : subtask.workspace;
+    workspaceView = config.workspace.createScope(subtask.workspace);
+  }
+
+  const view = config.workerData ? config.workerData(task.data, subtask) : task.data;
+  const prompt = `TASK CONTEXT ONLY: ${task.prompt}
+
+SUBTASK: ${subtask.title}
+DESCRIPTION: ${subtask.description}
+KIND: ${subtask.kind ?? "none"}
+INPUT: ${json(subtask.input)}
+TASK DATA VIEW: ${json(view)}
+ATTEMPT: ${subtask.attempts + 1}
+${subtask.error ? `PRIOR ERROR: ${subtask.error}` : ""}
+
+Report your structured result with the result tool. If the subtask is wrong or impossible, report a blocking issue.`;
+
+  try {
+    await createWorker(
+      task.id,
+      subtask,
+      config,
+      workspaceView,
+      workspaceScope,
+    ).prompt(prompt);
+  } catch (error) {
+    updateSubtask(subtask.id, {
+      status: SubtaskStatus.failed,
+      error: errorText(error),
+    });
+    return;
+  }
+
+  const after = getSubtask(subtask.id);
+  if (!after) return;
+
+  if (after.status === SubtaskStatus["in-progress"]) {
+    updateSubtask(subtask.id, {
+      status: SubtaskStatus.failed,
+      error: "Worker ended without reporting a result or blocker.",
+    });
+    return;
+  }
+
+  if (after.status === SubtaskStatus.done) {
+    await runSubtaskChecks(task, after, config);
+
+    // Push completed subtask to workspace task record
+    if (config.workspace) {
+      config.workspace.pushSubtask(config.taskLabel, {
+        id: after.id,
+        title: after.title,
+        kind: after.kind ?? "",
+        output: after.output,
+        error: after.error ?? undefined,
+      });
+    }
+  }
+}

@@ -11,7 +11,7 @@ import {
 import { setupDatabase as setupRagDb } from "../rag/db";
 import { setupDatabase as setupTodosDb } from "../todos/db";
 import { setupSharedDb } from "../shared/db/db";
-import { createTaskRunner, type TaskOutput, type TaskSpec } from "../todos/doTask";
+import { createTaskRunner, type TaskOutput, type TaskSpec } from "../todos/task/run";
 import { createProject, listProjects, listProjectTasks } from "../todos/crud";
 import { runProject } from "../todos/project.runner";
 import { logger } from "../shared/utils";

@@ -148,35 +148,6 @@ export function getSubtasksAll() {
   return all<SubtaskDbRow>("subtasks/listAll.sql").map(parseSubtask);
 }
 
-export function recomputeTaskStatus(taskId: string) {
-  const task = getTask(taskId);
-  // `blocked` is an explicit planning decision, never inferred from subtasks.
-  if (task?.status === TaskStatus.blocked) {
-    return TaskStatus.blocked;
-  }
-
-  const subtasks = listSubtasks(taskId);
-  if (subtasks.length === 0) {
-    return TaskStatus.todo;
-  }
-
-  const complete = new Set<string>([
-    SubtaskStatus.done,
-    SubtaskStatus.cancelled,
-  ]);
-  if (subtasks.every((subtask) => complete.has(subtask.status))) {
-    return TaskStatus.done;
-  }
-
-  return TaskStatus["in-progress"];
-}
-
-export function syncTaskStatus(taskId: string) {
-  const task = getTask(taskId);
-  if (!task || task.status === TaskStatus.blocked) return task;
-  return updateTask(taskId, { status: recomputeTaskStatus(taskId) });
-}
-
 export function getNextSubtask(taskId: string) {
   const row = get<SubtaskDbRow>("subtasks/nextTodo.sql", {
     taskId,
@@ -240,7 +211,6 @@ export function updateSubtask(id: string, input: SubtaskUpdate) {
     workspace: stringifyJson(merged.workspace),
   })!;
 
-  syncTaskStatus(subtask.taskId);
   return parseSubtask(row);
 }
 
@@ -250,7 +220,6 @@ export function promoteProposedSubtasks(taskId: string) {
     fromStatus: SubtaskStatus.proposed,
     toStatus: SubtaskStatus.todo,
   });
-  syncTaskStatus(taskId);
 }
 
 /** Reopen pending work for a replan. Done and cancelled rows stay untouched. */
@@ -265,7 +234,6 @@ export function reopenPendingSubtasks(taskId: string) {
       toStatus: SubtaskStatus.proposed,
     });
   }
-  syncTaskStatus(taskId);
 }
 
 export function cancelSubtask(id: string, reason: string) {
@@ -350,10 +318,6 @@ export function updateProject(id: string, input: ProjectUpdate) {
 
 export function listProjects() {
   return all<ProjectDbRow>("projects/list.sql").map(parseProject);
-}
-
-export function deleteProject(id: string) {
-  return get<ProjectDbRow>("projects/delete.sql", { id }) !== undefined;
 }
 
 export function listProjectTasks(projectId: string): TasksRow[] {

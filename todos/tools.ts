@@ -10,12 +10,7 @@ import {
 } from "../shared/agent/core/tool";
 import { parseTsSchema } from "../shared/agent/core/schema";
 import { logger } from "../shared/utils";
-import { run as runJq } from "@gabrielbryk/jq-ts";
 import { compileSchema } from "json-schema-library";
-
-function compileReportSchema(schema?: string) {
-  return schema ? compileSchema(parseTsSchema(schema) as any) : null;
-}
 
 const JsonObject = Type.Object(
   {},
@@ -46,99 +41,6 @@ function assertTaskSubtask(taskId: string, subtaskId: string) {
     throw new Error(`No subtask ${subtaskId} in task ${taskId}`);
   }
   return subtask;
-}
-
-export function renderTodoManagerTools(taskId: string, schema?: string) {
-  const updateTaskTool = defineTool({
-    name: "Update task",
-    description:
-      "Update status or notes of the current task. Omit a field to leave it unchanged.",
-    parameters: Type.Object({
-      status: Type.Optional(Type.String()),
-      notes: Type.Optional(Type.String()),
-    }),
-    execute: async (params) => {
-      try {
-        crud.updateTask(taskId, {
-          ...(params.status !== undefined ? { status: params.status } : {}),
-          ...(params.notes !== undefined ? { notes: params.notes } : {}),
-        });
-        return toToolResult("ok");
-      } catch (e) {
-        return toToolResult({ error: (e as Error).message }, true);
-      }
-    },
-  });
-
-  const getTaskData = defineTool({
-    name: "Get task data",
-    description: "Read the current task data, optionally through a jq filter.",
-    parameters: Type.Object({
-      filter: Type.Optional(Type.String()),
-    }),
-    execute: async (params) => {
-      const task = crud.getTask(taskId)!;
-      if (params.filter) {
-        return toToolResult(runJq(params.filter, task.data as any));
-      }
-      return toToolResult(task.data as any);
-    },
-  });
-
-  const getSubtasksTool = defineTool({
-    name: "Get subtasks",
-    description: "List all subtasks of the current task.",
-    parameters: Type.Null(),
-    execute: async () => {
-      return toToolResult({
-        subtasks: crud.listSubtasks(taskId).map(subtaskView),
-      });
-    },
-  });
-
-  const createSubtaskTool = defineTool({
-    name: "Create subtask",
-    description:
-      "Create a subtask. Give it a concrete description, the smallest input object it needs, and optionally a TS schema for its structured result.",
-    parameters: Type.Object({
-      title: Type.String(),
-      description: Type.String(),
-      order: Type.Optional(Type.Integer()),
-      kind: Type.Optional(Type.String()),
-      input: Type.Optional(JsonObject),
-      reportSchema: Type.Optional(Type.String()),
-      workspace: Type.Optional(
-        Type.Union([Type.String(), Type.Array(Type.String())], {
-          description:
-            "Workspace path for scoped data access, e.g. 'tasks.research.output' or [\"tasks.research.output\", \"tasks.targetResearch.output\"]. Use '.' for full read-only access.",
-        }),
-      ),
-    }),
-    execute: async (params) => {
-      try {
-        const subtask = crud.createSubtask({
-          title: params.title,
-          description: params.description,
-          taskId,
-          order: params.order,
-          kind: params.kind,
-          input: params.input,
-          schema: params.reportSchema ?? "",
-          workspace: params.workspace,
-        });
-        return toToolResult(`Created subtask ${subtask.id}.`);
-      } catch (e) {
-        return toToolResult({ error: (e as Error).message }, true);
-      }
-    },
-  });
-
-  return {
-    updateTaskTool,
-    getTaskData,
-    getSubtasksTool,
-    createSubtaskTool,
-  };
 }
 
 export function renderDecomposerTools(
@@ -331,7 +233,7 @@ export function renderDecomposerTools(
 }
 
 export function renderTodoWorkerTools(subtaskId: string, schema?: string) {
-  const compiledSchema = compileReportSchema(schema);
+  const compiledSchema = schema ? compileSchema(parseTsSchema(schema) as any) : null;
 
   const workerResultTool = defineTool({
     name: "Report subtask result",

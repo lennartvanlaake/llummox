@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { CheckOutcome, TaskCheck } from "../todos/doTask";
+import type { CheckOutcome, TaskCheck } from "../todos/task/run";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value != null && typeof value === "object" && !Array.isArray(value)

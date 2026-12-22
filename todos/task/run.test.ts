@@ -4,11 +4,11 @@ import type {
   ChatCompletionResponse,
   ChatMessage,
   ChatOptions,
-} from "../shared/agent/core/types";
-import { getTask, listSubtasks, listTasks } from "./crud";
-import { setupDatabase } from "./db";
-import { doTask, createTaskRunner, type TaskCheck } from "./doTask";
-import { WorkspaceStore } from "../shared/agent/workspace/store";
+} from "../../shared/agent/core/types";
+import { getTask, listSubtasks, listTasks } from "../crud";
+import { setupDatabase } from "../db";
+import { doTask, createTaskRunner, type TaskCheck } from "./run";
+import { WorkspaceStore } from "../../shared/agent/workspace/store";
 
 const schema = "type Schema = { summary: string }";
 const subtaskSchema = "type Schema = { summary: string }";

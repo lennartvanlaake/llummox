@@ -1,10 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { setupDatabase } from "./db";
-import { createTask, getSubtask, getTask, listSubtasks } from "./crud";
+import { createTask, createSubtask, getSubtask, getTask, listSubtasks } from "./crud";
 import { invokeTool } from "../shared/testing";
 import {
   renderDecomposerTools,
-  renderTodoManagerTools,
   renderTodoWorkerTools,
 } from "./tools";
 
@@ -17,60 +16,6 @@ const resultOnly = ts`
 
 beforeAll(() => {
   setupDatabase(":memory:");
-});
-
-describe("todo manager tools", () => {
-  test("update_task updates status and notes", async () => {
-    const task = await createTask({ prompt: "T" });
-    const tools = renderTodoManagerTools(task.id, resultOnly);
-
-    const res = await invokeTool(tools.updateTaskTool, {
-      status: "done",
-      notes: "needs design review",
-    });
-    expect(res.result.isError).toBe(false);
-
-    const fetched = getTask(task.id)!;
-    expect(fetched.prompt).toBe("T");
-    expect(fetched.status).toBe("done");
-    expect(fetched.notes).toBe("needs design review");
-  });
-
-  test("update_task clears notes given empty string", async () => {
-    const task = await createTask({ prompt: "T", notes: "x" });
-    const tools = renderTodoManagerTools(task.id, resultOnly);
-
-    const res = await invokeTool(tools.updateTaskTool, { notes: "" });
-    expect(res.result.isError).toBe(false);
-    expect(getTask(task.id)!.notes).toBe("");
-  });
-
-  test("get_task_data returns the full data object", async () => {
-    const task = await createTask({
-      prompt: "T",
-      data: { a: 1, b: 2 },
-    });
-    const tools = renderTodoManagerTools(task.id, resultOnly);
-
-    const res = await invokeTool(tools.getTaskData, {});
-    expect(res.result.isError).toBe(false);
-    expect(res.text).toContain("1");
-    expect(res.text).toContain("2");
-  });
-
-  test("get_task_data applies a jq-style filter", async () => {
-    const task = await createTask({
-      prompt: "T",
-      data: { a: { b: "c" } },
-    });
-    const tools = renderTodoManagerTools(task.id, resultOnly);
-
-    const res = await invokeTool(tools.getTaskData, {
-      filter: ".a",
-    });
-    expect(res.result.isError).toBe(false);
-    expect(res.text).toContain("c");
-  });
 });
 
 describe("decomposer tools", () => {
@@ -114,28 +59,22 @@ describe("decomposer tools", () => {
 describe("todo worker tools", () => {
   test("worker reports structured output", async () => {
     const task = await createTask({ prompt: "T" });
-    const manager = renderTodoManagerTools(task.id, resultOnly);
-
-    const made = await invokeTool(manager.createSubtaskTool, {
+    const subtask = createSubtask({
+      taskId: task.id,
       title: "Write agenda",
       description: "Draft the meeting agenda",
     });
-    expect(made.text).toContain("Created");
 
-    const rows = listSubtasks(task.id);
-    const subtaskId = rows.at(-1)!.id;
-    expect(rows.at(-1)!.status).toBe("todo");
-
-    const worker = renderTodoWorkerTools(subtaskId, resultOnly);
+    const worker = renderTodoWorkerTools(subtask.id, resultOnly);
     const res = await invokeTool(worker.workerResultTool, {
       resultJSON: JSON.stringify({ result: "done" }),
     });
     expect(res.result.isError).toBe(false);
     expect(res.text).toBe("ok");
 
-    const subtask = getSubtask(subtaskId)!;
-    expect(subtask.status).toBe("done");
-    expect(subtask.output).toEqual({ result: "done" });
+    const after = getSubtask(subtask.id)!;
+    expect(after.status).toBe("done");
+    expect(after.output).toEqual({ result: "done" });
   });
 
   test("worker result errors on a missing subtask", async () => {

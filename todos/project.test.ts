@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import * as crud from "./crud";
 import { all, setupDatabase } from "./db";
 import { runProject } from "./project.runner";
-import type { TaskOutput, TaskSpec } from "./doTask";
+import type { TaskOutput, TaskSpec } from "./task/run";
 import type { TaskEventRow } from "./types";
 
 function events() {
@@ -38,9 +38,7 @@ describe("project CRUD", () => {
     const allProjects = crud.listProjects();
     expect(allProjects.map((p) => p.id)).toContain(created.id);
 
-    expect(crud.deleteProject(created.id)).toBe(true);
-    expect(crud.getProject(created.id)).toBeUndefined();
-  });
+    });
 
   it("create with schema and data", () => {
     const p = crud.createProject({
@@ -94,14 +92,8 @@ describe("project events", () => {
     expect(events().at(-1)).toMatchObject({
       taskId: p.id,
       type: "project.updated",
-    });
-
-    crud.deleteProject(p.id);
-    expect(events().at(-1)).toMatchObject({
-      taskId: p.id,
-      type: "project.deleted",
-    });
-  });
+});
+});
 });
 
 //

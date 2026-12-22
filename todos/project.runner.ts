@@ -1,6 +1,6 @@
 import { updateProject, getProject } from "./crud.ts";
 import { WorkspaceStore } from "../shared/agent/workspace/store.ts";
-import type { TaskOutput, TaskSpec } from "./doTask.ts";
+import type { TaskOutput, TaskSpec } from "./task/run.ts";
 
 /**
  * Context passed into the generator body of `runProject`.
