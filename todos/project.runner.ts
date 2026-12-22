@@ -5,10 +5,12 @@ import type { TaskOutput, TaskSpec } from "./task/run.ts";
 /**
  * Context passed into the generator body of `runProject`.
  * `data` is the current accumulated project data — mutated after each task.
+ * `workspace` is the shared workspace store for preflight/task data.
  */
 export type ProjectContext = {
   projectId: string;
   data: unknown;
+  workspace: WorkspaceStore;
 };
 
 /**
@@ -41,14 +43,14 @@ export async function runProject(
   const project = getProject(projectId);
   if (!project) throw new Error(`Project ${projectId} not found`);
 
-  const ctx: ProjectContext = { projectId, data: project.data };
-
   // Create shared workspace store, initialized from project data
   const workspace = new WorkspaceStore(
     typeof project.data === "object" && project.data !== null
       ? (project.data as Record<string, unknown>)
       : undefined,
   );
+
+  const ctx: ProjectContext = { projectId, data: project.data, workspace };
 
   const gen = body(ctx);
 
@@ -67,7 +69,7 @@ export async function runProject(
       input: mergedInput,
       projectId,
       taskLabel: spec.taskLabel ?? spec.projectId ?? projectId,
-      workspace,
+      workspace: ctx.workspace,
     });
 
     // Merge task output back into project data

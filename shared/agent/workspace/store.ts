@@ -271,6 +271,19 @@ export class WorkspaceStore {
     return createScopedProxy(target, path);
   }
 
+  // ── Preflight data ──
+
+  /** Write preflight data for a task at `preflight.{label}`. */
+  setPreflight(label: string, value: unknown): void {
+    const preflight = (this.root.preflight ??= {}) as Record<string, unknown>;
+    preflight[label] = value;
+    this.entries.set(`preflight.${label}`, {
+      value,
+      type: typeof value === "object" ? "unknown" : typeof value,
+      producedBy: "preflight",
+    });
+  }
+
   // ── Persistence ──
 
   /** Serialize typed entries for DB storage. */

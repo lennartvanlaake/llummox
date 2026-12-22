@@ -4,18 +4,21 @@ import { setupDatabase as setupTodosDb } from "../todos/db";
 import { setupSharedDb } from "../shared/db/db";
 import { createTaskRunner } from "../todos/task/run";
 import { runSequence } from "../todos/sequence.runner";
+import type { PreflightFn } from "../todos/sequence.runner";
 import {
   createResearchTask,
   createTargetResearchTask,
   createBuildTask,
   createBuildRepairTask,
 } from "./config";
+import { runPreflight } from "./preflight";
 
 export async function plan(state: MainStateTypeOut) {
   const conn = setupTodosDb(state.db);
   setupSharedDb(conn);
 
-  const runTask = createTaskRunner(new LlamaClient(), {
+  const llama = new LlamaClient();
+  const runTask = createTaskRunner(llama, {
     cwd: state.targetDir,
     maxSubtasks: 40,
     maxReplans: 8,
@@ -23,6 +26,11 @@ export async function plan(state: MainStateTypeOut) {
   });
 
   const buildTask = createBuildTask(state.targetDir, state.projectDir);
+
+  const researchPreflight: PreflightFn = async ({ workspace }) => {
+    const summary = await runPreflight(llama, state.originDir);
+    workspace.setPreflight("research", summary);
+  };
 
   await runSequence({
     projectName: "website-migration",
@@ -36,9 +44,13 @@ export async function plan(state: MainStateTypeOut) {
 Your job is to get the information needed to plan this project.
 The website is downloaded to ${state.originDir}.
 
+Use the preflight summary to gauge the site's scale and structure before planning subtasks.
+Target the summary and the key files it mentions.
+
 EXCLUSIVELY look at files in this tree; assume it is complete. Ignore css, links and js for now.
 Produce a layout, structure and page inventory suitable for the result schema.`,
         input: { originDir: state.originDir },
+        preflight: researchPreflight,
       },
       targetResearch: {
         preset: createTargetResearchTask(state.targetDir),

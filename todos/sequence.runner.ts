@@ -1,14 +1,22 @@
 import { createProject, getCompletedSteps, listProjects } from "./crud";
 import { runProject } from "./project.runner";
+import type { ProjectContext } from "./project.runner";
 import { logger } from "../shared/utils";
 import type { TaskOutput, TaskSpec } from "./task/run";
+import type { WorkspaceStore } from "../shared/agent/workspace/store";
 
 export type TaskPreset = Omit<TaskSpec, "prompt" | "input"> & { label?: string };
+
+export type PreflightFn = (ctx: {
+  projectId: string;
+  workspace: WorkspaceStore;
+}) => Promise<void>;
 
 type BaseStep = {
   preset: TaskPreset;
   prompt: string;
   input?: unknown;
+  preflight?: PreflightFn;
 };
 
 export type StepEntry = BaseStep & {
@@ -39,9 +47,15 @@ function checkFailures(output: TaskOutput) {
 async function* yieldStep(
   label: string,
   entry: StepEntry,
+  projectId: string,
+  workspace: WorkspaceStore,
 ) {
   const maxAttempts = entry.retry?.max ?? 1;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (entry.preflight) {
+      await entry.preflight({ projectId, workspace });
+    }
+
     const prompt =
       attempt > 1
         ? `${entry.prompt}\n\n[Retry attempt ${attempt}/${maxAttempts}]`
@@ -74,6 +88,8 @@ async function* yieldStep(
 async function* yieldCycle(
   label: string,
   entry: CycleEntry,
+  projectId: string,
+  workspace: WorkspaceStore,
 ) {
   const { cycle, loop } = entry;
   for (let i = 0; i < loop.max; i++) {
@@ -144,7 +160,7 @@ export async function runSequence(options: RunSequenceOptions): Promise<void> {
     options.completedFromArgs ?? getCompletedSteps(project.id),
   );
 
-  await runProject(options.runner, project.id, async function* () {
+  await runProject(options.runner, project.id, async function* (ctx: ProjectContext) {
     for (const [label, entry] of Object.entries(options.tasks)) {
       if (completed.has(label)) {
         logger.info(`Skipping ${label} (resumed from checkpoint)`);
@@ -152,9 +168,9 @@ export async function runSequence(options: RunSequenceOptions): Promise<void> {
       }
 
       if ("cycle" in entry) {
-        yield* yieldCycle(label, entry);
+        yield* yieldCycle(label, entry, project.id, ctx.workspace);
       } else {
-        yield* yieldStep(label, entry);
+        yield* yieldStep(label, entry, project.id, ctx.workspace);
       }
 
       if (options.runUntil === label) {
