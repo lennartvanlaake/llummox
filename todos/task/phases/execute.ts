@@ -9,7 +9,11 @@ import { runSubtaskChecks } from "./checks";
 
 const workerSystemPrompt = `You are a worker. Execute exactly one subtask and report structured JSON.
 Use only the provided input and task context. Do not do work outside your subtask.
-If the subtask cannot be completed, report the blocking issue.`;
+If the subtask cannot be completed, report the blocking issue.
+
+You MUST write JavaScript code blocks to call one of the available tools.
+Never respond with plain text alone — always include a JS code block that
+calls "Report subtask result" or "Report blocking issue" when you are done.`;
 
 function createWorker(
   taskId: string,
@@ -77,14 +81,16 @@ ${subtask.error ? `PRIOR ERROR: ${subtask.error}` : ""}
 
 Report your structured result with the result tool. If the subtask is wrong or impossible, report a blocking issue.`;
 
+  const agent = createWorker(
+    task.id,
+    subtask,
+    config,
+    workspaceView,
+    workspaceScope,
+  );
+
   try {
-    await createWorker(
-      task.id,
-      subtask,
-      config,
-      workspaceView,
-      workspaceScope,
-    ).prompt(prompt);
+    await agent.prompt(prompt);
   } catch (error) {
     updateSubtask(subtask.id, {
       status: SubtaskStatus.failed,
@@ -97,9 +103,14 @@ Report your structured result with the result tool. If the subtask is wrong or i
   if (!after) return;
 
   if (after.status === SubtaskStatus["in-progress"]) {
+    const lastText = agent.getLastAssistantText();
+    const detail = lastText
+      ? `Last assistant message:
+${lastText}`
+      : "(no assistant output)";
     updateSubtask(subtask.id, {
       status: SubtaskStatus.failed,
-      error: "Worker ended without reporting a result or blocker.",
+      error: `Worker ended without reporting a result or blocker. ${detail}`,
     });
     return;
   }

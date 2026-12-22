@@ -77,40 +77,33 @@ export async function codeActLoop(
     const codeBlocks = extractCodeBlocks(text);
     const results: CodeExecutionResult[] = [];
 
-    if (codeBlocks.length === 0) {
-      await context.onStep?.({ step, messages: history, response, codeBlocks, results });
-      return {
-        text,
-        messages: history,
-        steps: step + 1,
-        finishReason: choice.finish_reason,
-      };
-    }
+    if (codeBlocks.length > 0) {
+      for (const block of codeBlocks) {
+        await hooks.onCodeStart?.(block);
+        const result = await repl.run(
+          block,
+          options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        );
+        results.push(result);
+        await hooks.onCodeEnd?.(result);
+        if (result.error || repl.stopped || bindings.runtime.stopped) {
+          break;
+        }
+      }
 
-    for (const block of codeBlocks) {
-      await hooks.onCodeStart?.(block);
-      const result = await repl.run(
-        block,
-        options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      );
-      results.push(result);
-      await hooks.onCodeEnd?.(result);
-      if (result.error || repl.stopped || bindings.runtime.stopped) {
-        break;
+      history.push({ role: "user", content: renderObservation(results) });
+
+      if (repl.stopped || bindings.runtime.stopped) {
+        return {
+          text,
+          messages: history,
+          steps: step + 1,
+          finishReason: "stop",
+        };
       }
     }
 
     await context.onStep?.({ step, messages: history, response, codeBlocks, results });
-    history.push({ role: "user", content: renderObservation(results) });
-
-    if (repl.stopped || bindings.runtime.stopped) {
-      return {
-        text,
-        messages: history,
-        steps: step + 1,
-        finishReason: "stop",
-      };
-    }
   }
 
   throw new MaxStepsError(context.maxSteps, history);
