@@ -19,10 +19,6 @@ export function createRepl(bindings: BindingSet, hooks: CodeActHooks): Repl {
     state,
     tools: bindings.namespace,
     console: makeConsole(output, hooks),
-    reportResult: (value: unknown) => {
-      bindings.runtime.stop();
-      return value;
-    },
     JSON,
     Math,
     Date,
@@ -52,10 +48,7 @@ export function createRepl(bindings: BindingSet, hooks: CodeActHooks): Repl {
     try {
       // Wrap before transpiling: Bun treats top-level `await` as ESM, which
       // rejects a top-level `return`. Inside the async IIFE both are valid.
-      // Transform the last `return <expr>` into `return reportResult(<expr>)`
-      // so that the model's intuitive use of `return` stops the run.
-      const wrapped = `(async () => {\n${transformReturn(block.code)}\n})()`;
-      code = transpiler.transformSync(wrapped);
+      code = transpiler.transformSync(`(async () => {\n${block.code}\n})()`);
     } catch (error) {
       return {
         code: block.code,
@@ -166,83 +159,4 @@ function formatError(error: unknown): string {
     return `${error.name}: ${error.message}`;
   }
   return String(error);
-}
-
-/**
- * Transform the last `return <expr>` in a code block into
- * `return reportResult(<expr>)`, which stops the run and returns the value.
- * Handles multi-line expressions (e.g. returning a large object literal).
- * Lines where `return` appears inside a comment are ignored.
- */
-function transformReturn(code: string): string {
-  const lines = code.split("\n");
-  let inBlockComment = false;
-
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const raw = lines[i]!;
-
-    // Track block comments from bottom up
-    if (raw.includes("*/")) inBlockComment = false;
-    if (raw.includes("/*")) {
-      inBlockComment = true;
-      continue;
-    }
-    if (inBlockComment) continue;
-
-    const trimmed = raw.trim();
-    if (trimmed === "" || trimmed.startsWith("//") || trimmed.startsWith("*")) {
-      continue;
-    }
-
-    // Check if this line starts a `return` statement
-    if (!/^return\b/.test(trimmed)) continue;
-    // Skip if return is inside a string on this line (heuristic)
-    if (trimmed.includes('"return') || trimmed.includes("'return")) continue;
-
-    // Collect the full return expression across multiple lines.
-    // Start from the return line, find its indentation, and absorb
-    // subsequent lines that are indented deeper (continuation lines).
-    const returnIndent = raw.match(/^\s*/)?.[0] ?? "";
-    const restLines: string[] = [raw];
-    let j = i + 1;
-    while (j < lines.length) {
-      const next = lines[j]!;
-      const nextIndent = next.match(/^\s*/)?.[0] ?? "";
-      // A line at the same or lesser indent ends the return expression
-      if (nextIndent.length <= returnIndent.length && next.trim() !== "") {
-        // ...unless it's a closing brace/bracket/paren that belongs to us
-        if (/^[}\])]\s*;?\s*$/.test(next.trim()) && restLines.length > 1) {
-          restLines.push(next);
-          j++;
-          continue;
-        }
-        break;
-      }
-      restLines.push(next);
-      j++;
-    }
-
-    // Reconstruct the expression, strip trailing semicolon
-    const returnLine = restLines[0]!;
-    const expr = restLines
-      .map((line, idx) => {
-        if (idx === 0) return line.replace(/^\s*return\b\s*/, "").replace(/;\s*$/, "");
-        return line;
-      })
-      .join("\n")
-      .trim();
-
-    const finalExpr = expr || "undefined";
-
-    // Replace the first line with the wrapped return, remove subsequent lines
-    lines[i] = `${returnIndent}return reportResult(${finalExpr});`;
-    const removed = restLines.length - 1;
-    if (removed > 0) {
-      lines.splice(i + 1, removed);
-    }
-
-    break;
-  }
-
-  return lines.join("\n");
 }

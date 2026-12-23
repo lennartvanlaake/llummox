@@ -41,16 +41,15 @@ describe("codeActLoop", () => {
     const result = await codeActLoop({
       client: new FakeChatClient([
         completion('```js\nreturn await add({ a: 2, b: 3 });\n```'),
+        completion('```js\nawait stop({}); return "done";\n```'),
       ]),
       messages: [{ role: "user", content: "go" }],
-      tools: [addTool],
+      tools: [addTool, stopTool],
       maxSteps: 3,
       cwd: "/tmp",
     });
 
-    // return triggers reportResult which stops the run
-    expect(result.steps).toBe(1);
-    expect(result.finishReason).toBe("stop");
+    expect(result.steps).toBe(2);
     expect(userMessages(result.messages)[1]).toContain("return: 5");
   });
 
@@ -98,7 +97,7 @@ describe("codeActLoop", () => {
   test("throws after maxSteps", async () => {
     await expect(
       codeActLoop({
-        client: new FakeChatClient([completion("plain text, no code block")]),
+        client: new FakeChatClient([completion("```js\nreturn 1;\n```")]),
         messages: [{ role: "user", content: "go" }],
         tools: [],
         maxSteps: 1,
@@ -223,24 +222,37 @@ describe("codeActLoop", () => {
   });
 
   test("keeps observations in agent history", async () => {
+    const finishTool = defineTool({
+      name: "finish",
+      jsName: "finish",
+      description: "Finish.",
+      parameters: Type.Object({}),
+      execute: (_args, ctx) => {
+        ctx.stop();
+        return "ok";
+      },
+    });
+
     const client = new FakeChatClient([
-      completion("```js\nstate.x = 1;\n```"),
-      completion("```js\nreturn state.x + 1;\n```"),
+      completion("```js\nreturn await add({ a: 1, b: 2 });\n```"),
+      completion("```js\nawait finish({});\n```"),
     ]);
     const agent = createCodeActAgent({
       client,
       systemPrompt: "be terse",
-      tools: [],
+      tools: [addTool, finishTool],
       maxSteps: 3,
       cwd: "/tmp",
     });
 
     await agent.prompt("go");
 
-    // First block: no return (assignment only), doesn't stop.
-    // Second block: return stops the run.
-    const users = agent.messages.filter((m) => m.role === "user");
-    expect(users).toHaveLength(3); // go + state.x = 1 observation + return observation
-    expect(users[2]!.content).toContain("return: 2");
+    expect(
+      agent.messages.some(
+        (message) =>
+          message.role === "user" && message.content.includes("<observation>"),
+      ),
+    ).toBe(true);
+    expect(agent.messages.filter((m) => m.role === "user")).toHaveLength(3); // go + 2 observations
   });
 });

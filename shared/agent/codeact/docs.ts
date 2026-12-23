@@ -22,7 +22,7 @@ export function renderToolDocs(tools: BoundTool[]): string {
     "",
     "- Await every tool call: `const value = await read({ path: \"a.ts\" })`.",
     "- Use `state.key = value` for values that persist across blocks.",
-    "- Use `return value` to finish the block. The last `return` also calls `reportResult(value)` which stops the run.",
+    "- Use `return value` or let the last expression be the value to send it back as the observation.",
     "- `import`, `require()`, `process`, and `fetch` are not available.",
     "- All tools are in scope: `read`, `apply`, `search`, `bash`, etc.",
     "",
