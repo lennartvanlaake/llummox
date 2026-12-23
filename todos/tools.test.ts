@@ -66,9 +66,7 @@ describe("todo worker tools", () => {
     });
 
     const worker = renderTodoWorkerTools(subtask.id, resultOnly);
-    const res = await invokeTool(worker.workerResultTool, {
-      resultJSON: JSON.stringify({ result: "done" }),
-    });
+    const res = await invokeTool(worker.workerResultTool, { result: "done" });
     expect(res.result.isError).toBe(false);
     expect(res.text).toBe("ok");
 
@@ -77,13 +75,34 @@ describe("todo worker tools", () => {
     expect(after.output).toEqual({ result: "done" });
   });
 
+  test("worker result parses JSON strings for backward compatibility", async () => {
+    const task = await createTask({ prompt: "T" });
+    const subtask = createSubtask({
+      taskId: task.id,
+      title: "Write agenda",
+      description: "Draft the meeting agenda",
+    });
+
+    const worker = renderTodoWorkerTools(subtask.id, resultOnly);
+    const res = await invokeTool(worker.workerResultTool, '{"result":"from-json"}');
+    expect(res.result.isError).toBe(false);
+
+    const after = getSubtask(subtask.id)!;
+    expect(after.status).toBe("done");
+    expect(after.output).toEqual({ result: "from-json" });
+  });
+
   test("worker result errors on a missing subtask", async () => {
     const worker = renderTodoWorkerTools("ghost", resultOnly);
-    const res = await invokeTool(worker.workerResultTool, {
-      resultJSON: JSON.stringify({ result: "x" }),
-    });
+    const res = await invokeTool(worker.workerResultTool, { result: "x" });
 
     expect(res.result.isError).toBe(true);
     expect(res.result.content).toContain("ghost");
+  });
+
+  test("reportResult tool uses jsName and Type.Any schema", () => {
+    const worker = renderTodoWorkerTools("any-id", resultOnly);
+    expect(worker.workerResultTool.jsName).toBe("reportResult");
+    expect(JSON.parse(JSON.stringify(worker.workerResultTool.parameters))).toEqual({});
   });
 });

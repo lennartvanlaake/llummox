@@ -65,7 +65,10 @@ export async function runProject(
       if (result.done) break;
       spec = result.value;
     } catch (error) {
-      logger.error(`Project ${projectId} generator threw: ${error instanceof Error ? error.message : String(error)}`);
+      logger.error(`[runProject] GENERATOR threw for project ${projectId}: ${error instanceof Error ? error.message : String(error)}`);
+      if (error instanceof Error && error.stack) {
+        logger.error(error.stack);
+      }
       break;
     }
 
@@ -80,7 +83,10 @@ export async function runProject(
         workspace: ctx.workspace,
       });
     } catch (error) {
-      logger.error(`Project ${projectId} runner threw: ${error instanceof Error ? error.message : String(error)}`);
+      logger.error(`[runProject] RUNNER threw for project ${projectId}: ${error instanceof Error ? error.message : String(error)}`);
+      if (error instanceof Error && error.stack) {
+        logger.error(error.stack);
+      }
       break;
     }
 
@@ -90,7 +96,10 @@ export async function runProject(
     try {
       await updateProject(projectId, { data: newData });
     } catch (error) {
-      logger.error(`Project ${projectId} data update failed: ${error instanceof Error ? error.message : String(error)}`);
+      logger.error(`[runProject] DATA UPDATE failed for project ${projectId}: ${error instanceof Error ? error.message : String(error)}`);
+      if (error instanceof Error && error.stack) {
+        logger.error(error.stack);
+      }
       break;
     }
 

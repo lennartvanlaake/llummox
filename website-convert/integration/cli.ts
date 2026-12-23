@@ -317,7 +317,22 @@ function parseFlags(args: string[]): Record<string, string | boolean> {
   return opts;
 }
 
+process.on("unhandledRejection", (reason) => {
+  console.error("UNHANDLED REJECTION — this is a bug. Full details:");
+  console.error(reason);
+  process.exit(1);
+});
+
+process.on("uncaughtException", (error) => {
+  console.error("UNCAUGHT EXCEPTION — this is a bug. Full details:");
+  console.error(error);
+  process.exit(1);
+});
+
 main().catch((err) => {
   console.error("CLI error:", err);
+  if (err instanceof Error && err.stack) {
+    console.error(err.stack);
+  }
   process.exit(1);
 });

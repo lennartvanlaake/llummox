@@ -19,6 +19,8 @@ export function createRepl(
   opts?: {
     blockMiddlewares?: BlockMiddleware[];
     history?: MiddlewareHistory;
+    /** Called when a block middleware calls ctx.stop(). */
+    stopRun?: () => void;
   },
 ): Repl {
   const output: string[] = [];
@@ -131,6 +133,7 @@ export function createRepl(
         opts.history ?? bindings._middlewareHistory!,
         opts.blockMiddlewares,
         execute,
+        opts.stopRun,
       );
       if (warnings.length > 0) {
         result.warnings = [...(result.warnings ?? []), ...warnings];

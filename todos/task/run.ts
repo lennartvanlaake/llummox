@@ -12,6 +12,7 @@ import { mergeTaskData, finalizeTaskOutput } from "./phases/merge";
 import { planInitialTask, replanTask } from "./phases/plan";
 import { runTaskChecks } from "./phases/checks";
 import { resolveTaskConfig } from "./config";
+import { logger } from "../../shared/utils";
 import { trace, taskOutput } from "./utils";
 
 export type { TaskCheck, TaskCheckContext, CheckOutcome, CheckResult } from "./config";
@@ -124,6 +125,12 @@ export async function doTask(
     await finalizeTaskOutput(afterMerge, config);
     return taskOutput(task.id);
   } catch (error) {
+    logger.error(
+      `[doTask] UNEXPECTED ERROR — task ${task.id}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    if (error instanceof Error && error.stack) {
+      logger.error(error.stack);
+    }
     markTaskBlocked(
       task.id,
       error instanceof Error ? error.message : String(error),

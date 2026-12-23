@@ -75,6 +75,8 @@ export type BlockMiddlewareContext = {
   warn: (message: string) => void;
   /** Prevent the block from executing. The observation will show the warning. */
   block: (reason: string) => void;
+  /** Signal the loop to stop the run after this block. */
+  stop: () => void;
 };
 
 export type BlockMiddleware = (
@@ -133,6 +135,7 @@ export async function runBlockMiddlewares(
   history: MiddlewareHistory,
   middlewares: BlockMiddleware[],
   execute: () => Promise<CodeExecutionResult>,
+  stopRun?: () => void,
 ): Promise<{ result: CodeExecutionResult; warnings: string[] }> {
   if (middlewares.length === 0) {
     return { result: await execute(), warnings: [] };
@@ -151,6 +154,7 @@ export async function runBlockMiddlewares(
       blocked = true;
       blockReason = reason;
     },
+    stop: stopRun ?? (() => {}),
   };
 
   // Build chain from right to left
