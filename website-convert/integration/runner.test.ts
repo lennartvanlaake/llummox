@@ -33,6 +33,25 @@ describe("IntegrationRunner", () => {
     expect(await exists(runner["dbPath"])).toBe(false);
   });
 
+  it("fresh setup discards a stale DB instead of implicitly resuming", async () => {
+    const runner = new IntegrationRunner({
+      fixture: "tuesday",
+      url: "https://isittuesday.org",
+      projectsBase: FIXTURES,
+      archiveDir: ARCHIVE,
+    });
+
+    await runner.setup();
+    await $`sqlite3 ${runner["dbPath"]} "CREATE TABLE _marker (v TEXT); INSERT INTO _marker VALUES ('stale');"`;
+    await runner.setup();
+
+    const { stdout } = await $`sqlite3 ${runner["dbPath"]} "SELECT COUNT(*) FROM sqlite_master WHERE name='_marker';"`.quiet();
+    expect(stdout.toString().trim()).toBe("0");
+    expect(await runner["discoverCompletedTasks"]()).toEqual([]);
+
+    await runner.teardown();
+  });
+
   it("checkpoint saves db + meta file and listCheckpoints finds them", async () => {
     const runner = new IntegrationRunner({
       fixture: "tuesday",

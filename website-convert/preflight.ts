@@ -132,12 +132,12 @@ const PREFLIGHT_SCHEMA = {
   required: ["tree", "summary"],
 } as const;
 
-function buildPrompt(groups: FileGroup[]): string {
+function buildPrompt(groups: FileGroup[], subject: string): string {
   const list = groups
     .map((g) => `${g.directory}/${g.pattern} — ${g.count} files, ${formatBytes(g.totalBytes)}`)
     .join("\n");
 
-  return `You are surveying a downloaded website. Here are file groups detected in the project:
+  return `You are surveying ${subject}. Here are file groups detected in the project:
 
 ${list}
 
@@ -153,9 +153,10 @@ Output a tree showing the structure at a glance, and a very short summary paragr
 export async function runPreflight(
   client: ChatClient,
   originDir: string,
+  subject = "a downloaded website",
 ): Promise<PreflightSummary> {
   const groups = groupFiles(originDir);
-  const prompt = buildPrompt(groups);
+  const prompt = buildPrompt(groups, subject);
 
   try {
     const result = await structured<PreflightSummary>({

@@ -428,5 +428,32 @@ describe("codeActLoop", () => {
       expect(failures).toEqual([]);
       expect(userMessages(result.messages)[1]).toContain("find is not defined");
     });
+
+    test("block errors are reported through onCodeEnd", async () => {
+      const { tool: resultTool } = makeReportTool();
+      const errors: string[] = [];
+      await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nfind([1], (x) => x > 0);\n```'),
+            completion('```js\nreportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        {
+          reportResult: resultTool,
+          hooks: {
+            onCodeEnd: (r) => {
+              if (r.error) errors.push(r.error);
+            },
+          },
+        },
+      );
+
+      expect(errors).toEqual(["ReferenceError: find is not defined"]);
+    });
   });
 });

@@ -32,6 +32,15 @@ export async function plan(state: MainStateTypeOut) {
     workspace.setPreflight("research", summary);
   };
 
+  const targetResearchPreflight: PreflightFn = async ({ workspace }) => {
+    const summary = await runPreflight(
+      llama,
+      state.targetDir,
+      "the Eleventy + Sveltia starter template we are migrating to",
+    );
+    workspace.setPreflight("targetResearch", summary);
+  };
+
   await runSequence({
     projectName: "website-migration",
     runner: runTask,
@@ -55,6 +64,7 @@ Produce a layout, structure and page inventory suitable for the result schema.`,
       targetResearch: {
         preset: createTargetResearchTask(state.targetDir),
         prompt: `Research the structure of the starter template at ${state.targetDir}. The input contains the analysis of the site we are migrating towards this template. Return observations and a plan.`,
+        preflight: targetResearchPreflight,
       },
       build: {
         preset: buildTask,

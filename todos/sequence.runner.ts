@@ -65,12 +65,13 @@ async function* yieldStep(
         ? `${entry.prompt}\n\n[Retry attempt ${attempt}/${maxAttempts}]`
         : entry.prompt;
 
-    // Include preflight data in task input so the decomposer can see it
+    // Include only this step's preflight data in its input, so unrelated
+    // steps' surveys (e.g. the target template tree) are never mixed in.
     const preflight = workspace.get("preflight") as Record<string, unknown> | undefined;
-    const preflightKey = entry.preset.label ?? label;
+    const preflightKey = label;
     const hasPreflight = preflight && preflightKey in preflight;
     const input = hasPreflight
-      ? { ...entry.input, preflight }
+      ? { ...entry.input, preflight: { [preflightKey]: preflight[preflightKey] } }
       : entry.input;
 
     // Automatically inject a note about where preflight data lives

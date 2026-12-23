@@ -35,6 +35,9 @@ const defaultHooks: CodeActHooks = {
   onToolUpdate: ({ name, result }) =>
     logger.debug(`Tool ${name} update: ${result.content}`),
   onCodeEnd: (result) => {
+    if (result.error) {
+      logger.error(`[code] ${result.error}`);
+    }
     if (result.warnings?.length) {
       for (const w of result.warnings) {
         logger.warn(`[middleware] ${w}`);

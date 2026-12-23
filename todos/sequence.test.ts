@@ -213,4 +213,83 @@ describe("runSequence", () => {
     const projects = crud.listProjects();
     expect(projects.some((p) => p.name === "custom-name")).toBe(true);
   });
+
+  it("keys preflight data by step label, not preset label", async () => {
+    const runner = fakeRunner();
+    let seenPrompt = "";
+    const runWithCapture = mock<(spec: TaskSpec) => Promise<TaskOutput>>(
+      async (spec) => {
+        seenPrompt = spec.prompt;
+        return {
+          taskId: spec.prompt ?? "task",
+          data: {},
+          checks: [],
+          checksSucceeded: true,
+          blocked: false,
+          validation: null,
+        };
+      },
+    );
+
+    await runSequence({
+      projectName: "preflight-key-test",
+      runner: runWithCapture,
+      tasks: {
+        targetResearch: {
+          preset: { label: "different-preset-label", schema: "type S = {}" },
+          prompt: "B",
+          preflight: async ({ workspace }) => {
+            workspace.setPreflight("targetResearch", { tree: [], summary: "ok" });
+          },
+        },
+      },
+    });
+
+    expect(seenPrompt).toContain('preflight.targetResearch');
+    expect(seenPrompt).not.toContain('preflight.different-preset-label');
+  });
+
+  it("injects only the current step's preflight, not other steps' surveys", async () => {
+    const runner = fakeRunner();
+    let researchInput: any;
+    let targetInput: any;
+    const runWithCapture = mock<(spec: TaskSpec) => Promise<TaskOutput>>(
+      async (spec) => {
+        if (spec.prompt.startsWith("RESEARCH")) researchInput = spec.input;
+        if (spec.prompt.startsWith("TARGET")) targetInput = spec.input;
+        return {
+          taskId: spec.prompt ?? "task",
+          data: {},
+          checks: [],
+          checksSucceeded: true,
+          blocked: false,
+          validation: null,
+        };
+      },
+    );
+
+    await runSequence({
+      projectName: "preflight-isolation-test",
+      runner: runWithCapture,
+      tasks: {
+        research: {
+          preset: { label: "research", schema: "type S = {}" },
+          prompt: "RESEARCH",
+          preflight: async ({ workspace }) => {
+            workspace.setPreflight("research", { tree: ["origin"] });
+          },
+        },
+        targetResearch: {
+          preset: { label: "targetResearch", schema: "type S = {}" },
+          prompt: "TARGET",
+          preflight: async ({ workspace }) => {
+            workspace.setPreflight("targetResearch", { tree: ["target"] });
+          },
+        },
+      },
+    });
+
+    expect(researchInput.preflight).toEqual({ research: { tree: ["origin"] } });
+    expect(targetInput.preflight).toEqual({ targetResearch: { tree: ["target"] } });
+  });
 });

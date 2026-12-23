@@ -1,13 +1,15 @@
 import { $ } from "bun";
-import { exists } from "node:fs/promises";
+import { exists, mkdir, readdir } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
 import { join } from "node:path";
 import pino from "pino";
 import pretty from "pino-pretty";
 import { IntegrationRunner, TEST_NAMES } from "./runner.ts";
-import { setLogger } from "../../shared/utils.ts";
+import { logger, setLogger } from "../../shared/utils.ts";
 
 const FIXTURES_DIR = new URL("./fixtures/", import.meta.url).pathname;
 const ARCHIVE_DIR = new URL("./test-archive/", import.meta.url).pathname;
+const LOG_DIR = join(ARCHIVE_DIR, "logs");
 const VALID_TASKS = ["research", "targetResearch", "build", "repair"] as const;
 
 async function main() {
@@ -39,6 +41,8 @@ async function main() {
       return runCmd(rest);
     case "list":
       return listCmd(rest);
+    case "listlogs":
+      return listLogsCmd();
     case "inspect":
       return inspectCmd(rest);
     case "completions":
@@ -54,6 +58,7 @@ function usage() {
 Usage:
   bun run integration run [options]
   bun run integration list
+  bun run integration listlogs
   bun run integration inspect <checkpoint>
   bun run integration completions <bash|zsh>
 
@@ -112,6 +117,17 @@ Options:
 
 // ---- run ----
 async function runCmd(args: string[]) {
+  // Mirror every log line into an archived, non-colored copy
+  await mkdir(LOG_DIR, { recursive: true });
+  const ts = new Date().toISOString().replace(/[:.]/g, "-");
+  const logPath = join(LOG_DIR, `run-${ts}.log`);
+  const logStream = createWriteStream(logPath);
+  setLogger(pino({ level: "debug" }, pino.multistream([
+    pretty({ colorize: true, translateTime: "HH:MM:ss", sync: true }),
+    pretty({ colorize: false, translateTime: "HH:MM:ss", destination: logStream, sync: true }),
+  ])));
+  process.stderr.write(`Logging to ${logPath}\n`);
+
   const opts = parseFlags(args);
   const fixture = asStr(opts.fixture) ?? "tuesday";
   const url = asStr(opts.url) ?? `https://${fixture}.example.com`;
@@ -133,9 +149,10 @@ async function runCmd(args: string[]) {
       await runner.checkpoint(label);
     }
 
-    console.log(`\nCompleted tasks: ${meta.completedTasks.join(", ") || "(none)"}`);
+    logger.info(`Completed tasks: ${meta.completedTasks.join(", ") || "(none)"}`);
   } finally {
     await runner.teardown();
+    await new Promise<void>((resolve) => logStream.end(resolve));
   }
 }
 
@@ -162,6 +179,40 @@ async function listCmd(args: string[]) {
       console.log(`  ${cp.name}`);
       console.log(`    fixture: ${cp.fixture}  tasks: ${tasks}  ${cp.timestamp}`);
     }
+  }
+}
+
+// ---- listlogs ----
+async function listLogsCmd() {
+  if (!(await exists(LOG_DIR))) {
+    console.log(`No logs found in ${LOG_DIR}`);
+    return;
+  }
+
+  const files = (await readdir(LOG_DIR))
+    .filter((name) => name.endsWith(".log"))
+    .map(async (name) => {
+      const stat = await Bun.file(join(LOG_DIR, name)).stat();
+      return { name, size: stat.size, mtime: stat.mtimeMs };
+    });
+  const logs = await Promise.all(files);
+  logs.sort((a, b) => b.mtime - a.mtime);
+
+  if (logs.length === 0) {
+    console.log(`No logs found in ${LOG_DIR}`);
+    return;
+  }
+
+  console.log(`Logs in ${LOG_DIR} (newest first):`);
+  console.log("");
+  for (const log of logs) {
+    const when = new Date(log.mtime).toISOString().replace("T", " ").slice(0, 19);
+    const size = log.size < 1024
+      ? `${log.size} B`
+      : log.size < 1024 * 1024
+        ? `${(log.size / 1024).toFixed(1)} KB`
+        : `${(log.size / 1024 / 1024).toFixed(1)} MB`;
+    console.log(`  ${log.name}  ${when}  ${size}`);
   }
 }
 

@@ -1,7 +1,8 @@
 import { $ } from "bun";
 import Database from "bun:sqlite";
-import { exists, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { exists, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { logger } from "../../shared/utils.ts";
 import type { MainStateTypeIn } from "../index";
 import { run as runPlan } from "../index";
 import { setupDatabase as setupTodosDb } from "../../todos/db";
@@ -39,6 +40,7 @@ export class IntegrationRunner {
   private fixture: string;
   private url: string;
   private projectsBase: string;
+  private resuming = false;
 
   constructor(opts: RunnerOpts) {
     this.fixture = opts.fixture;
@@ -50,17 +52,19 @@ export class IntegrationRunner {
 
   /** Prepare the working DB: copy seed or restore from a checkpoint. */
   async setup(resumeFrom?: string): Promise<void> {
+    this.resuming = Boolean(resumeFrom);
     if (resumeFrom) {
       const name = resumeFrom.endsWith(".db") ? resumeFrom : `${resumeFrom}.db`;
       const src = name.startsWith("/")
         ? name
         : join(this.archiveDir, name);
       await $`cp ${src} ${this.dbPath}`;
-      console.log(`Resumed from checkpoint: ${resumeFrom}`);
+      logger.info(`Resumed from checkpoint: ${resumeFrom}`);
     } else {
-      // Create a valid (empty) SQLite DB — migrations populate it at test time
+      // Never inherit state from an interrupted previous run: resuming must be explicit
+      await rm(this.dbPath, { force: true });
       new Database(this.dbPath).close();
-      console.log(`Starting fresh run for fixture "${this.fixture}"`);
+      logger.info(`Starting fresh run for fixture "${this.fixture}"`);
     }
   }
 
@@ -81,7 +85,7 @@ export class IntegrationRunner {
       url: this.url,
       db: this.dbPath,
       runUntil: taskPattern,
-      completedTasks: completedTasks.length > 0 ? completedTasks : undefined,
+      completedTasks: this.resuming && completedTasks.length > 0 ? completedTasks : undefined,
     });
 
     return this.buildMeta(taskPattern);
@@ -112,7 +116,7 @@ export class IntegrationRunner {
     };
     await writeFile(metaDest, JSON.stringify(meta, null, 2));
 
-    console.log(`Checkpoint saved: ${stem}`);
+    logger.info(`Checkpoint saved: ${stem}`);
     return stem;
   }
 

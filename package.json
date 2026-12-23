@@ -9,7 +9,8 @@
     "todos:migrate": "bun run shared/migrate.ts todos/migrations ./todos.db",
     "todos:gui": "bun run todos/gui/server.tsx",
     "todos:gui:fixtures": "bun run todos/gui/fixtures/run.ts",
-    "integration": "bun run website-convert/integration/cli.ts"
+    "integration": "bun run website-convert/integration/cli.ts",
+    "listlogs": "bun run website-convert/integration/cli.ts listlogs"
   },
   "devDependencies": {
     "@types/bun": "latest",
