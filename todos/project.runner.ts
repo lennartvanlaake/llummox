@@ -1,6 +1,7 @@
 import { updateProject, getProject } from "./crud.ts";
 import { WorkspaceStore } from "../shared/agent/workspace/store.ts";
 import type { TaskOutput, TaskSpec } from "./task/run.ts";
+import { logger } from "../shared/utils.ts";
 
 /**
  * Context passed into the generator body of `runProject`.
@@ -56,26 +57,42 @@ export async function runProject(
 
   let prevOutput: TaskOutput | undefined;
   while (true) {
-    const result = prevOutput
-      ? await gen.next(prevOutput)
-      : await gen.next();
-    if (result.done) break;
+    let spec: TaskSpec;
+    try {
+      const result = prevOutput
+        ? await gen.next(prevOutput)
+        : await gen.next();
+      if (result.done) break;
+      spec = result.value;
+    } catch (error) {
+      logger.error(`Project ${projectId} generator threw: ${error instanceof Error ? error.message : String(error)}`);
+      break;
+    }
 
-    const spec = result.value;
     // Merge project data as input base, spec.input overrides
     const mergedInput = { ...(ctx.data as object), ...(spec.input as object) };
-    prevOutput = await runner({
-      ...spec,
-      input: mergedInput,
-      projectId,
-      taskLabel: spec.taskLabel ?? spec.projectId ?? projectId,
-      workspace: ctx.workspace,
-    });
+    try {
+      prevOutput = await runner({
+        ...spec,
+        input: mergedInput,
+        projectId,
+        taskLabel: spec.taskLabel ?? spec.projectId ?? projectId,
+        workspace: ctx.workspace,
+      });
+    } catch (error) {
+      logger.error(`Project ${projectId} runner threw: ${error instanceof Error ? error.message : String(error)}`);
+      break;
+    }
 
     // Merge task output back into project data
     const newData = { ...(ctx.data as object), ...(prevOutput.data as object) };
     ctx.data = newData;
-    await updateProject(projectId, { data: newData });
+    try {
+      await updateProject(projectId, { data: newData });
+    } catch (error) {
+      logger.error(`Project ${projectId} data update failed: ${error instanceof Error ? error.message : String(error)}`);
+      break;
+    }
 
     // Allow caller to stop the sequence (e.g. runUntil checkpoint)
     if (onTaskComplete && await onTaskComplete(prevOutput)) break;

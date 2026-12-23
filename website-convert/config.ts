@@ -20,8 +20,7 @@ export function createResearchTask(originDir: string): TaskPreset {
     worker: {
       cwd: originDir,
       tools: [readTool, searchTool],
-      systemPromptAppend: `Analyse HTML files for navigation and content.
-Avoid reading raw HTML fully: use read with mode="filtered_html". Add selector (for example "nav, main, article") to focus on elements.`,
+      systemPromptAppend: "Analyse HTML files for navigation and content.",
     },
     decomposer: {
       systemPromptAppend: `For page-analysis subtasks, use a report schema like:

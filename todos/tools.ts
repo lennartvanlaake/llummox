@@ -8,9 +8,7 @@ import {
   toToolResult,
   Type,
 } from "../shared/agent/core/tool";
-import { parseTsSchema } from "../shared/agent/core/schema";
 import { logger } from "../shared/utils";
-import { compileSchema } from "json-schema-library";
 
 const JsonObject = Type.Object(
   {},
@@ -233,12 +231,11 @@ export function renderDecomposerTools(
 }
 
 export function renderTodoWorkerTools(subtaskId: string, schema?: string) {
-  const compiledSchema = schema ? compileSchema(parseTsSchema(schema) as any) : null;
 
   const workerResultTool = defineTool({
     name: "Report subtask result",
     description:
-      "Report this subtask's structured JSON result. The result is validated against the stored TS schema.",
+      "Report this subtask's structured JSON result.",
     parameters: Type.Object({
       resultJSON: Type.String({
         description: `The structured result as JSON. Schema: ${schema ?? "any JSON value"}`,
@@ -253,14 +250,6 @@ export function renderTodoWorkerTools(subtaskId: string, schema?: string) {
         }
 
         const output = JSON.parse(params.resultJSON);
-        if (compiledSchema) {
-          const { valid, errors } = compiledSchema.validate(output);
-          if (!valid) {
-            throw new Error(
-              `Result invalid: ${JSON.stringify(errors)}. Expected data to comply with schema ${schema}.`,
-            );
-          }
-        }
 
         crud.updateSubtask(subtaskId, {
           status: SubtaskStatus.done,

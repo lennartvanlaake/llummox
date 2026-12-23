@@ -1,6 +1,6 @@
 import { parseTsSchema } from "../../../shared/agent/core/schema";
 import { structured } from "../../../shared/agent/core/structured";
-import { listSubtasks, updateTask } from "../../crud";
+import { listSubtasks, markTaskBlocked, updateTask } from "../../crud";
 import type { ResolvedTaskConfig } from "../config";
 import type { TasksRow } from "../../types";
 import { json, subtaskSummary } from "../utils";
@@ -52,17 +52,38 @@ Rules:
 - Keep failed or cancelled subtasks out unless their error explains missing data.
 - Return the complete merged object.`;
 
-  const data = await structured({
-    client: config.client,
-    schema: parseTsSchema(config.schema),
-    system: mergerSystemPrompt,
-    prompt,
-    retries: 1,
-    temperature: 0.1,
-  });
+  try {
+    const data = await structured({
+      client: config.client,
+      schema: parseTsSchema(config.schema),
+      system: mergerSystemPrompt,
+      prompt,
+      retries: 1,
+      temperature: 0.1,
+    });
 
-  updateTask(task.id, { data });
-  return data;
+    updateTask(task.id, { data });
+    return data;
+  } catch (error) {
+    // One more attempt with the error as feedback to the model
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    try {
+      const data = await structured({
+        client: config.client,
+        schema: parseTsSchema(config.schema),
+        system: `${mergerSystemPrompt}\n\nPrevious merge attempt failed: ${errorMsg}\nFix the output — return only valid JSON matching the schema.`,
+        prompt,
+        retries: 0,
+        temperature: 0.1,
+      });
+      updateTask(task.id, { data });
+      return data;
+    } catch (retryError) {
+      const retryMsg = retryError instanceof Error ? retryError.message : String(retryError);
+      markTaskBlocked(task.id, `Merge failed after retry: ${errorMsg}; ${retryMsg}`);
+      return task.data;
+    }
+  }
 }
 
 export async function finalizeTaskOutput(

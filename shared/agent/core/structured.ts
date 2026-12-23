@@ -77,7 +77,7 @@ export async function structuredResult<T = unknown>(
 
     const choice = response.choices[0];
     if (!choice) {
-      throw new StructuredOutputError("llama.cpp returned no choices");
+      throw new StructuredOutputError("Model returned no choices");
     }
 
     const raw = choice.message.content ?? "";

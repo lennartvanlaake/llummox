@@ -53,7 +53,11 @@ async function* yieldStep(
   const maxAttempts = entry.retry?.max ?? 1;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (entry.preflight) {
-      await entry.preflight({ projectId, workspace });
+      try {
+        await entry.preflight({ projectId, workspace });
+      } catch (error) {
+        logger.error(`${label} preflight failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
 
     const prompt =

@@ -20,7 +20,7 @@ const defaultHooks: CodeActHooks = {
     if (result.isError) {
       logger.error(`Tool ${name} failed: ${result.content}`);
     } else {
-      logger.debug(
+      logger.warn(
         `Tool ${name} -> ${result.content} (${Math.round(durationMs)}ms)`,
       );
     }

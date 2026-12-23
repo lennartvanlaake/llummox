@@ -81,13 +81,22 @@ ${subtask.error ? `PRIOR ERROR: ${subtask.error}` : ""}
 
 Report your structured result with the result tool. If the subtask is wrong or impossible, report a blocking issue.`;
 
-  const agent = createWorker(
-    task.id,
-    subtask,
-    config,
-    workspaceView,
-    workspaceScope,
-  );
+  let agent: ReturnType<typeof createWorker>;
+  try {
+    agent = createWorker(
+      task.id,
+      subtask,
+      config,
+      workspaceView,
+      workspaceScope,
+    );
+  } catch (error) {
+    updateSubtask(subtask.id, {
+      status: SubtaskStatus.failed,
+      error: `Failed to create worker: ${errorText(error)}`,
+    });
+    return;
+  }
 
   try {
     await agent.prompt(prompt);

@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
 import { defineTool, stringEnum, Type } from "../core/tool";
 import { splitLines } from "./editing/apply";
 import {
@@ -12,13 +13,13 @@ import { readFilteredHtmlFile } from "./html";
 export const readTool = defineTool({
   name: "read",
   description:
-    'Read a file as numbered lines, one AST definition, or a filtered HTML view (not raw source). Use mode="filtered_html" for large HTML files.',
+    'Read a file as numbered lines, one AST definition, or a filtered HTML view (not raw source). HTML files default to filtered_html mode.',
   parameters: Type.Object({
     path: Type.String({ description: "File path relative to cwd." }),
     mode: Type.Optional(
       stringEnum(["file", "symbol", "filtered_html"], {
         description:
-          'file: numbered lines. symbol: one AST definition. filtered_html: filtered HTML output, not raw source. Default file.',
+          'file: numbered lines. symbol: one AST definition. filtered_html: filtered HTML output, not raw source. Default auto-inferred from extension (filtered_html for .html/.htm/.xhtml, file otherwise).',
       }),
     ),
     symbol: Type.Optional(
@@ -48,7 +49,7 @@ export const readTool = defineTool({
   }),
   execute: async (params, ctx) => {
     const file = resolveInside(ctx.cwd, params.path);
-    const mode = params.mode ?? "file";
+    const mode = params.mode ?? inferMode(params.path);
 
     if (mode === "filtered_html") {
       return readFilteredHtmlFile(file, params.path, {
@@ -99,6 +100,12 @@ export const readTool = defineTool({
     return body;
   },
 });
+
+const HTML_EXTS = new Set([".html", ".htm", ".xhtml"]);
+
+function inferMode(path: string): "filtered_html" | "file" {
+  return HTML_EXTS.has(extname(path).toLowerCase()) ? "filtered_html" : "file";
+}
 
 function formatNumberedLines(lines: string[], start: number, end: number): string {
   return lines

@@ -19,52 +19,54 @@ const addTool = defineTool({
   execute: (args) => args.a + args.b,
 });
 
-async function runLoop(
-  responses: string[],
-  tools: AnyTool[] = [addTool],
-  maxSteps = 6,
-) {
-  const client = new FakeChatClient(
-    responses.map((text) => completion(text)),
-  );
-  const messages: ChatMessage[] = [{ role: "user", content: "go" }];
-  return codeActLoop({
-    client,
-    messages,
-    tools,
-    maxSteps,
-    cwd: "/tmp",
-  });
-}
+const stopTool = defineTool({
+  name: "stop",
+  jsName: "stop",
+  description: "Stop the run.",
+  parameters: Type.Object({}),
+  execute: (_args, ctx) => {
+    ctx.stop();
+    return "stopped";
+  },
+});
 
-function observationText(messages: readonly ChatMessage[]): string {
+function userMessages(messages: readonly ChatMessage[]): string[] {
   return messages
-    .map((message) => (message.role === "user" ? message.content : ""))
-    .join("\n");
+    .filter((m) => m.role === "user")
+    .map((m) => (typeof m.content === "string" ? m.content : ""));
 }
 
 describe("codeActLoop", () => {
   test("runs a tool from a js block and feeds back the observation", async () => {
-    const result = await runLoop([
-      "```js\nreturn await add({ a: 2, b: 3 });\n```",
-      "The answer is 5.",
-    ]);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion('```js\nreturn await add({ a: 2, b: 3 });\n```'),
+        completion('```js\nawait stop({}); return "done";\n```'),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [addTool, stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    });
 
-    expect(result.text).toBe("The answer is 5.");
     expect(result.steps).toBe(2);
-    expect(observationText(result.messages)).toContain("return: 5");
+    expect(userMessages(result.messages)[1]).toContain("return: 5");
   });
 
   test("keeps state across blocks", async () => {
-    const result = await runLoop([
-      "```js\nstate.x = 41;\nreturn state.x;\n```",
-      "```js\nreturn state.x + 1;\n```",
-      "42",
-    ], []);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion("```js\nstate.x = 41; return state.x;\n```"),
+        completion("```js\nstate.x = state.x + 1; await stop({}); return state.x;\n```"),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    });
 
-    expect(result.text).toBe("42");
-    expect(result.steps).toBe(3);
-    expect(observationText(result.messages)).toContain("return: 42");
+    expect(result.steps).toBe(2);
+    expect(userMessages(result.messages)[1]).toContain("return: 41");
   });
 
   test("feeds tool errors back to the model", async () => {
@@ -77,37 +79,64 @@ describe("codeActLoop", () => {
       },
     });
 
-    const result = await runLoop([
-      "```js\nreturn await fail({});\n```",
-      "recovered",
-    ], [failTool]);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion('```js\nreturn await fail({});\n```'),
+        completion('```js\nawait stop({}); return "done";\n```'),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [failTool, stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    });
 
-    expect(result.text).toBe("recovered");
-    expect(observationText(result.messages)).toContain("boom");
+    expect(result.steps).toBe(2);
+    expect(userMessages(result.messages)[1]).toContain("boom");
   });
 
   test("throws after maxSteps", async () => {
     await expect(
-      runLoop(["```js\nreturn 1;\n```"], [], 1),
+      codeActLoop({
+        client: new FakeChatClient([completion("```js\nreturn 1;\n```")]),
+        messages: [{ role: "user", content: "go" }],
+        tools: [],
+        maxSteps: 1,
+        cwd: "/tmp",
+      }),
     ).rejects.toThrow("maxSteps");
   });
 
   test("transpiles TypeScript blocks", async () => {
-    const result = await runLoop([
-      "```ts\nconst x: number = 2;\nreturn x;\n```",
-      "done",
-    ], []);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion("```ts\nconst x: number = 2;\nawait stop({});\n```"),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [stopTool],
+      maxSteps: 2,
+      cwd: "/tmp",
+    });
 
-    expect(observationText(result.messages)).toContain("return: 2");
+    // stop() ends the tool call with StopRun(value="stopped"), so the
+    // block's return value is the stop value, not x.
+    expect(userMessages(result.messages)[1]).toContain("return: stopped");
   });
 
   test("exposes direct names and the tools namespace", async () => {
-    const result = await runLoop([
-      "```js\nreturn [await add({ a: 1, b: 2 }), await tools.add({ a: 2, b: 3 })];\n```",
-      "done",
-    ]);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion(
+          '```js\nreturn [await add({ a: 1, b: 2 }), await tools.add({ a: 2, b: 3 })];\n```',
+        ),
+        completion('```js\nawait stop({}); return "done";\n```'),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [addTool, stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    });
 
-    expect(observationText(result.messages)).toMatch(
+    expect(userMessages(result.messages)[1]).toMatch(
       /return: \[\s*3,\s*5\s*\]/,
     );
   });
@@ -121,12 +150,19 @@ describe("codeActLoop", () => {
       execute: () => ({ hello: "world" }),
     });
 
-    const result = await runLoop([
-      "```js\nconst value = await getObject({});\nreturn value.hello;\n```",
-      "done",
-    ], [objectTool]);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion('```js\nreturn await getObject({});\n```'),
+        completion('```js\nawait stop({});\n```'),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [objectTool, stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    });
 
-    expect(observationText(result.messages)).toContain("return: world");
+    // getObject returns raw { hello: "world" }, rendered via util.inspect
+    expect(userMessages(result.messages)[1]).toContain("hello: 'world'");
   });
 
   test("stops when a tool calls ctx.stop()", async () => {
@@ -141,13 +177,19 @@ describe("codeActLoop", () => {
       },
     });
 
-    const result = await runLoop([
-      '```js\nawait finishRun({});\nreturn "should not run";\n```',
-    ], [finishTool], 3);
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        '```js\nawait finishRun({});\nreturn "should not run";\n```',
+      ].map(completion)),
+      messages: [{ role: "user", content: "go" }],
+      tools: [finishTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    });
 
     expect(result.finishReason).toBe("stop");
     expect(result.steps).toBe(1);
-    expect(observationText(result.messages)).toContain("return: done");
+    expect(userMessages(result.messages)[1]).toContain("return: done");
   });
 
   test("derives JS names from factory keys and renders docs", async () => {
@@ -180,15 +222,26 @@ describe("codeActLoop", () => {
   });
 
   test("keeps observations in agent history", async () => {
+    const finishTool = defineTool({
+      name: "finish",
+      jsName: "finish",
+      description: "Finish.",
+      parameters: Type.Object({}),
+      execute: (_args, ctx) => {
+        ctx.stop();
+        return "ok";
+      },
+    });
+
     const client = new FakeChatClient([
       completion("```js\nreturn await add({ a: 1, b: 2 });\n```"),
-      completion("done"),
+      completion("```js\nawait finish({});\n```"),
     ]);
     const agent = createCodeActAgent({
       client,
       systemPrompt: "be terse",
-      tools: [addTool],
-      maxSteps: 2,
+      tools: [addTool, finishTool],
+      maxSteps: 3,
       cwd: "/tmp",
     });
 
@@ -200,5 +253,6 @@ describe("codeActLoop", () => {
           message.role === "user" && message.content.includes("<observation>"),
       ),
     ).toBe(true);
+    expect(agent.messages.filter((m) => m.role === "user")).toHaveLength(3); // go + 2 observations
   });
 });

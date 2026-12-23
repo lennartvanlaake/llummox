@@ -157,13 +157,17 @@ export async function runPreflight(
   const groups = groupFiles(originDir);
   const prompt = buildPrompt(groups);
 
-  const result = await structured<PreflightSummary>({
-    client,
-    schema: PREFLIGHT_SCHEMA,
-    prompt,
-    system:
-      "You are a technical surveyor. Output only the requested JSON. Be concise.",
-  });
-
-  return result;
+  try {
+    const result = await structured<PreflightSummary>({
+      client,
+      schema: PREFLIGHT_SCHEMA,
+      prompt,
+      system:
+        "You are a technical surveyor. Output only the requested JSON. Be concise.",
+      retries: 1,
+    });
+    return result;
+  } catch (error) {
+    return { tree: [], summary: "Preflight survey failed." };
+  }
 }
