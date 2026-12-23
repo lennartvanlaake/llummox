@@ -4,6 +4,7 @@ import type {
   ChatClient,
   ChatMessage,
   OnStep,
+  ReportTool,
 } from "./types";
 
 export type LoopContext = {
@@ -15,6 +16,9 @@ export type LoopContext = {
   temperature?: number;
   maxTokens?: number;
   onStep?: OnStep;
+  /** Terminal tools; calling one ends the loop. */
+  reportResult?: ReportTool;
+  reportFailure?: ReportTool;
 };
 
 export type AgentLoop = (context: LoopContext) => Promise<AgentRunResult>;

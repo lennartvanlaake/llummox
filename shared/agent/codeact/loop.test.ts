@@ -24,11 +24,10 @@ const stopTool = defineTool({
   jsName: "stop",
   description: "Stop the run.",
   parameters: Type.Object({}),
-  execute: (_args, ctx) => {
-    ctx.stop();
-    return "stopped";
-  },
+  execute: () => "stopped",
 });
+
+const stopOpts = { reportResult: stopTool };
 
 function userMessages(messages: readonly ChatMessage[]): string[] {
   return messages
@@ -47,7 +46,7 @@ describe("codeActLoop", () => {
       tools: [addTool, stopTool],
       maxSteps: 3,
       cwd: "/tmp",
-    });
+    }, stopOpts);
 
     expect(result.steps).toBe(2);
     expect(userMessages(result.messages)[1]).toContain("return: 5");
@@ -56,17 +55,20 @@ describe("codeActLoop", () => {
   test("keeps state across blocks", async () => {
     const result = await codeActLoop({
       client: new FakeChatClient([
-        completion("```js\nstate.x = 41; return state.x;\n```"),
-        completion("```js\nstate.x = state.x + 1; await stop({}); return state.x;\n```"),
+        completion("```js\nstate.x = 41; void 0;\n```"),
+        completion("```js\nreturn state.x + 1;\n```"),
       ]),
       messages: [{ role: "user", content: "go" }],
-      tools: [stopTool],
+      tools: [],
       maxSteps: 3,
       cwd: "/tmp",
     });
 
+    // Block 1: sets state.x = 41 (void 0 → undefined, doesn't stop).
+    // Block 2: returns 42 with no tool calls — autoReport stops the run.
     expect(result.steps).toBe(2);
-    expect(userMessages(result.messages)[1]).toContain("return: 41");
+    // Observation from step 1 (index 1) shows undefined; step 2 (index 2) shows 42.
+    expect(userMessages(result.messages)[2]).toContain("return: 42");
   });
 
   test("feeds tool errors back to the model", async () => {
@@ -88,7 +90,7 @@ describe("codeActLoop", () => {
       tools: [failTool, stopTool],
       maxSteps: 3,
       cwd: "/tmp",
-    });
+    }, stopOpts);
 
     expect(result.steps).toBe(2);
     expect(userMessages(result.messages)[1]).toContain("boom");
@@ -97,7 +99,8 @@ describe("codeActLoop", () => {
   test("throws after maxSteps", async () => {
     await expect(
       codeActLoop({
-        client: new FakeChatClient([completion("```js\nreturn 1;\n```")]),
+        // Plain text with no code block — nothing executes, maxSteps exhausted.
+        client: new FakeChatClient([completion("plain text, no code block")]),
         messages: [{ role: "user", content: "go" }],
         tools: [],
         maxSteps: 1,
@@ -115,10 +118,9 @@ describe("codeActLoop", () => {
       tools: [stopTool],
       maxSteps: 2,
       cwd: "/tmp",
-    });
+    }, stopOpts);
 
-    // stop() ends the tool call with StopRun(value="stopped"), so the
-    // block's return value is the stop value, not x.
+    // The stop tool returns "stopped", which becomes the block value.
     expect(userMessages(result.messages)[1]).toContain("return: stopped");
   });
 
@@ -134,7 +136,7 @@ describe("codeActLoop", () => {
       tools: [addTool, stopTool],
       maxSteps: 3,
       cwd: "/tmp",
-    });
+    }, stopOpts);
 
     expect(userMessages(result.messages)[1]).toMatch(
       /return: \[\s*3,\s*5\s*\]/,
@@ -159,33 +161,30 @@ describe("codeActLoop", () => {
       tools: [objectTool, stopTool],
       maxSteps: 3,
       cwd: "/tmp",
-    });
+    }, stopOpts);
 
     // getObject returns raw { hello: "world" }, rendered via util.inspect
     expect(userMessages(result.messages)[1]).toContain("hello: 'world'");
   });
 
-  test("stops when a tool calls ctx.stop()", async () => {
+  test("stops when the configured report tool is called", async () => {
     const finishTool = defineTool({
       name: "finish run",
       jsName: "finishRun",
       description: "Finish the run.",
       parameters: Type.Object({}),
-      execute: (_args, ctx) => {
-        ctx.stop();
-        return "done";
-      },
+      execute: () => "done",
     });
 
     const result = await codeActLoop({
-      client: new FakeChatClient([
+      client: new FakeChatClient([completion(
         '```js\nawait finishRun({});\nreturn "should not run";\n```',
-      ].map(completion)),
+      )]),
       messages: [{ role: "user", content: "go" }],
       tools: [finishTool],
       maxSteps: 3,
       cwd: "/tmp",
-    });
+    }, { reportResult: finishTool });
 
     expect(result.finishReason).toBe("stop");
     expect(result.steps).toBe(1);
@@ -227,10 +226,7 @@ describe("codeActLoop", () => {
       jsName: "finish",
       description: "Finish.",
       parameters: Type.Object({}),
-      execute: (_args, ctx) => {
-        ctx.stop();
-        return "ok";
-      },
+      execute: () => "ok",
     });
 
     const client = new FakeChatClient([
@@ -243,6 +239,7 @@ describe("codeActLoop", () => {
       tools: [addTool, finishTool],
       maxSteps: 3,
       cwd: "/tmp",
+      reportResult: finishTool,
     });
 
     await agent.prompt("go");
@@ -254,5 +251,183 @@ describe("codeActLoop", () => {
       ),
     ).toBe(true);
     expect(agent.messages.filter((m) => m.role === "user")).toHaveLength(3); // go + 2 observations
+  });
+
+  describe("reportResult", () => {
+    function makeReportTool() {
+      const calls: unknown[] = [];
+      const tool = defineTool({
+        name: "Report result",
+        jsName: "reportResult",
+        description: "Report the final result.",
+        parameters: Type.Any(),
+        execute: (value) => {
+          calls.push(value);
+          return "ok";
+        },
+      });
+      return { tool, calls };
+    }
+
+    test("model calling reportResult directly stops the run with its value", async () => {
+      const { tool, calls } = makeReportTool();
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nawait reportResult({ answer: 42 });\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: tool },
+      );
+
+      expect(result.finishReason).toBe("stop");
+      expect(result.steps).toBe(1);
+      expect(calls).toEqual([{ answer: 42 }]);
+    });
+
+    test("await-less reportResult stops the run and still records its value", async () => {
+      const { tool, calls } = makeReportTool();
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nreportResult({ answer: 42 });\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: tool },
+      );
+
+      expect(result.finishReason).toBe("stop");
+      expect(result.steps).toBe(1);
+      expect(calls).toEqual([{ answer: 42 }]);
+    });
+
+    test("autoReport calls reportResult with the block's returned value", async () => {
+      const { tool, calls } = makeReportTool();
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion("```js\nreturn { answer: 42 };\n```"),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: tool },
+      );
+
+      expect(result.finishReason).toBe("stop");
+      expect(result.steps).toBe(1);
+      expect(calls).toEqual([{ answer: 42 }]);
+    });
+
+    test("autoReport does not call reportResult when a tool was used", async () => {
+      const { tool, calls } = makeReportTool();
+      await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion("```js\nreturn await add({ a: 1, b: 2 });\n```"),
+            completion('```js\nawait reportResult({ answer: 7 });\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [addTool],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: tool },
+      );
+
+      expect(calls).toEqual([{ answer: 7 }]);
+    });
+
+    test("reportResult is registered as a tool and rendered in docs", async () => {
+      const { tool } = makeReportTool();
+      const client = new FakeChatClient([
+        completion("```js\nreturn 1;\n```"),
+      ]);
+      await codeActLoop(
+        {
+          client,
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 2,
+          cwd: "/tmp",
+        },
+        { reportResult: tool },
+      );
+
+      const firstCallMessages = client.calls[0]!.messages;
+      const system = firstCallMessages.find((m) => m.role === "system");
+      expect(system).toBeDefined();
+      expect(system!.content).toContain("reportResult");
+      expect(system!.content).toContain("Report the final result.");
+    });
+
+    test("warnReturn message mentions the reportResult tool name", async () => {
+      const { tool } = makeReportTool();
+      const warnings: string[] = [];
+      await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion("```js\nreturn 1;\n```"),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 2,
+          cwd: "/tmp",
+        },
+        {
+          reportResult: tool,
+          hooks: {
+            onCodeEnd: (r) => {
+              if (r.warnings) warnings.push(...r.warnings);
+            },
+          },
+        },
+      );
+
+      expect(warnings.some((w) => w.includes("reportResult"))).toBe(true);
+    });
+
+    test("throwing block calls reportFailure and keeps the error in the result", async () => {
+      const failures: unknown[] = [];
+      const failureTool = defineTool({
+        name: "Report failure",
+        jsName: "reportFailure",
+        description: "Report a failure.",
+        parameters: Type.Any(),
+        execute: (value) => {
+          failures.push(value);
+          return "ok";
+        },
+      });
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nthrow new Error("boom");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportFailure: failureTool },
+      );
+
+      expect(result.finishReason).toBe("stop");
+      expect(result.steps).toBe(1);
+      expect(failures).toHaveLength(1);
+      expect(String(failures[0])).toContain("boom");
+      const observation = userMessages(result.messages)[1];
+      expect(observation).toContain("boom");
+    });
   });
 });

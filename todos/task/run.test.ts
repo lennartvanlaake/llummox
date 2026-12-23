@@ -85,16 +85,16 @@ class ScriptedClient implements ChatClient {
       const index = this.workerCalls++;
       if (index === 0 && this.mode !== "happy" && this.mode !== "check-fail") {
         return response(
-          '```js\nawait reportBlockingIssue({ blockedReason: "This subtask does not match the source." });\n```',
+          '```js\nawait reportFailure("This subtask does not match the source.");\n```',
         );
       }
       if (index === 0 && this.mode === "check-fail") {
         return response(
-          '```js\nawait reportSubtaskResult({ resultJSON: \'{"summary":"bad"}\' });\n```',
+          '```js\nawait reportResult({ summary: "bad" });\n```',
         );
       }
       return response(
-        '```js\nawait reportSubtaskResult({ resultJSON: \'{"summary":"good"}\' });\n```',
+        '```js\nawait reportResult({ summary: "good" });\n```',
       );
     }
 

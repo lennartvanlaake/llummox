@@ -99,15 +99,12 @@ describe("reactLoop", () => {
     ).rejects.toThrow("maxSteps");
   });
 
-  test("stops the loop when a tool calls stop", async () => {
+  test("stops the loop when a configured report tool is called", async () => {
     const tool = defineTool({
       name: "finish",
       description: "Finish the run.",
       parameters: Type.Object({}),
-      execute: (_args, ctx) => {
-        ctx.stop();
-        return "done";
-      },
+      execute: () => "done",
     });
     const toolCall: ToolCall = {
       id: "call-stop",
@@ -125,6 +122,7 @@ describe("reactLoop", () => {
       tools: [tool],
       maxSteps: 5,
       cwd: "/tmp",
+      reportResult: tool,
     });
 
     expect(client.calls.length).toBe(1);

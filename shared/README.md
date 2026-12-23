@@ -61,7 +61,7 @@ const status = defineTool({
 
 Tools can return strings, objects, or `toToolResult(value, isError)`.
 Arguments are validated against `parameters` before `execute` runs.
-Call `ctx.stop()` to end the loop after a terminal tool.
+Define a `reportResult` / `reportFailure` tool and pass it via the agent config to end the loop after a terminal call.
 
 ## ReAct agent
 

@@ -15,7 +15,7 @@ export class ToolCallError extends Error {
   }
 }
 
-/** Thrown by a tool wrapper after a tool calls `ctx.stop()`. */
+/** Thrown by a stop-tool wrapper once its value is available. */
 export class StopRun extends Error {
   constructor(readonly value?: unknown) {
     super("Tool requested stop");
@@ -26,7 +26,6 @@ export class StopRun extends Error {
 export type ToolRuntime = {
   cwd: string;
   stopped: boolean;
-  stop(): void;
 };
 
 export type BoundTool = {
@@ -73,16 +72,16 @@ export function bindTools(
     hooks?: CodeActHooks;
     toolMiddlewares?: ToolMiddleware[];
     history?: MiddlewareHistory;
+    /** Terminal tools; calling one stops the run synchronously. */
+    stopTools?: AnyTool[];
   },
 ): BindingSet {
   const hooks = options.hooks ?? {};
   const runtime: ToolRuntime = {
     cwd: options.cwd,
     stopped: false,
-    stop() {
-      runtime.stopped = true;
-    },
   };
+  const stopTools = new Set(options.stopTools ?? []);
 
   const used = new Set<string>();
   const bound: BoundTool[] = tools.map((tool) => {
@@ -94,6 +93,7 @@ export function bindTools(
       call: makeCall(tool, jsName, runtime, hooks, {
         toolMiddlewares: options.toolMiddlewares,
         history: options.history,
+        isStopTool: stopTools.has(tool),
       }),
     };
   });
@@ -120,14 +120,19 @@ function makeCall(
   opts: {
     toolMiddlewares?: ToolMiddleware[];
     history?: MiddlewareHistory;
+    isStopTool?: boolean;
   },
-): (...args: unknown[]) => unknown {
+): (...args: unknown[]) => Promise<unknown> {
   return (...args: unknown[]) => {
     const params = args.length === 0 ? {} : args[0];
     const started = performance.now();
     const event = { name: tool.name, jsName, args: params };
 
-    return after(hooks.onToolCall?.(event), () => {
+    if (opts.isStopTool) {
+      runtime.stopped = true;
+    }
+
+    const pending = (async () => after(hooks.onToolCall?.(event), () => {
       const validation = validateSchema(tool.parameters, params);
       if (!validation.valid) {
         throw new ToolCallError(
@@ -142,7 +147,6 @@ function makeCall(
         try {
           output = tool.execute(params as never, {
             cwd: runtime.cwd,
-            stop: runtime.stop,
             onUpdate: (result) => hooks.onToolUpdate?.({ ...event, result }),
           });
         } catch (error) {
@@ -173,7 +177,7 @@ function makeCall(
                   throw new ToolCallError(tool.name, result.content);
                 }
                 const value = unwrapToolOutput(raw, result);
-                if (runtime.stopped) {
+                if (opts.isStopTool) {
                   throw new StopRun(value);
                 }
                 return value;
@@ -203,7 +207,7 @@ function makeCall(
             params,
             opts.history!,
             opts.toolMiddlewares,
-            execute,
+            execute as () => Promise<ToolOutput>,
           ),
           (output) => output,
           (error) => {
@@ -225,7 +229,13 @@ function makeCall(
       }
 
       return execute();
-    });
+    }))();
+    if (opts.isStopTool) {
+      // Await-less stop calls leave the rejection unobserved; acknowledge it
+      // here while still surfacing StopRun to callers that await.
+      void pending.catch(() => {});
+    }
+    return pending;
   };
 }
 

@@ -9,6 +9,7 @@ import type {
   ChatMessage,
   OnStep,
   PromptOptions,
+  ReportTool,
 } from "./types";
 
 export type ReActAgentConfig = {
@@ -19,6 +20,10 @@ export type ReActAgentConfig = {
   maxSteps?: number;
   /** Replace the ReAct loop without replacing the session/agent API. */
   loop?: AgentLoop;
+  /** Terminal tool for successful results. */
+  reportResult?: ReportTool;
+  /** Terminal tool for failures. */
+  reportFailure?: ReportTool;
   temperature?: number;
   maxTokens?: number;
   onStep?: OnStep;
@@ -64,6 +69,8 @@ export class ReActAgent implements Agent {
       temperature: this.config.temperature,
       maxTokens: this.config.maxTokens,
       onStep: options.onStep ?? this.config.onStep,
+      reportResult: this.config.reportResult,
+      reportFailure: this.config.reportFailure,
     });
 
     this.lastAssistantText = result.text;

@@ -105,8 +105,6 @@ export type ToolOutput =
 
 export type ToolContext = {
   cwd: string;
-  /** Ask the loop to stop after this tool call, without an abort signal. */
-  stop: () => void;
   onUpdate?: (result: ToolResult) => void;
 };
 
@@ -127,6 +125,12 @@ export type Tool<Params extends TSchema = TSchema> = {
 };
 
 export type AnyTool = Tool<any>;
+
+/**
+ * A terminal tool supplied by the caller. Calling it ends the agent run.
+ * Both loops detect these by identity, not by name.
+ */
+export type ReportTool = AnyTool;
 
 export type CodeBlock = {
   language: "js" | "ts";

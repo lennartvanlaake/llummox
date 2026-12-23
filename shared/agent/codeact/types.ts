@@ -4,6 +4,7 @@ import type {
   CodeExecutionResult,
   ToolResult,
 } from "../core/types";
+import type { ReportTool } from "../core/types";
 import type { BindingSet } from "./bindings";
 import type { ToolSource } from "./collect";
 
@@ -60,6 +61,10 @@ export type CodeActAgentConfig = Omit<ReActAgentConfig, "loop" | "tools"> & {
   repl?: ReplFactory;
   /** Object injected as the `workspace` global in the REPL sandbox. */
   workspace?: object;
+  /** Terminal tool for successful results; also used for bare `return` values. */
+  reportResult?: ReportTool;
+  /** Terminal tool for failures; also used when a block throws. */
+  reportFailure?: ReportTool;
 };
 
 export type CodeActLoopOptions = {
@@ -68,4 +73,8 @@ export type CodeActLoopOptions = {
   repl?: ReplFactory;
   /** Object injected as the `workspace` global in the REPL sandbox. */
   workspace?: object;
+  /** Terminal tool for successful results; also used for bare `return` values. */
+  reportResult?: ReportTool;
+  /** Terminal tool for failures; also used when a block throws. */
+  reportFailure?: ReportTool;
 };

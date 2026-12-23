@@ -24,7 +24,6 @@ export async function invokeTool(
   try {
     const output = await tool.execute(params, {
       cwd: opts.cwd ?? process.cwd(),
-      stop: () => { },
       onUpdate: opts.onUpdate,
     });
     const result = toToolResult(output);

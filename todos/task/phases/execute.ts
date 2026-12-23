@@ -36,7 +36,7 @@ function createWorker(
     cwd: config.worker.cwd ?? config.cwd,
     tools: [
       workerTools.workerResultTool,
-      workerTools.reportBlock,
+      workerTools.reportFailure,
       ...(config.worker.tools ?? []),
     ],
     systemPrompt: `${workerSystemPrompt}${scopeInfo} ${config.worker.systemPromptAppend ?? ""}`,
@@ -44,6 +44,8 @@ function createWorker(
     temperature: config.worker.temperature,
     maxTokens: config.worker.maxTokens,
     workspace: workspaceView,
+    reportResult: workerTools.workerResultTool,
+    reportFailure: workerTools.reportFailure,
     hooks: config.workerMiddlewares
       ? { middleware: config.workerMiddlewares }
       : undefined,

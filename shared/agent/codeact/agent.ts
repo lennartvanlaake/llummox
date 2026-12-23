@@ -9,7 +9,7 @@ import type { CodeActAgentConfig } from "./types";
  * construction stays synchronous.
  */
 export function createCodeActAgent(config: CodeActAgentConfig): Agent {
-  const { tools: sources, timeoutMs, hooks, repl, workspace, ...rest } = config;
+  const { tools: sources, timeoutMs, hooks, repl, workspace, reportResult, reportFailure, ...rest } = config;
   const resolved = collectTools(...sources);
 
   return new ReActAgent({
@@ -19,7 +19,7 @@ export function createCodeActAgent(config: CodeActAgentConfig): Agent {
       const tools = await resolved;
       return codeActLoop(
         { ...context, tools },
-        { timeoutMs, hooks, repl, workspace },
+        { timeoutMs, hooks, repl, workspace, reportResult, reportFailure },
       );
     },
   });

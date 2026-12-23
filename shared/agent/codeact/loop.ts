@@ -74,10 +74,18 @@ export async function codeActLoop(
   const warnReturn: BlockMiddleware = async (ctx, next) => {
     const hasTopLevelReturn = /^\s*return\s+.+/m.test(ctx.block.code);
     if (hasTopLevelReturn) {
-      ctx.warn(
-        "Use a reporting tool (e.g. 'Report subtask result') instead of `return` to deliver results. " +
-          "`return` only surfaces the value in the observation — it does not stop the run or persist data.",
-      );
+      if (options.reportResult) {
+        const name = options.reportResult.jsName ?? options.reportResult.name;
+        ctx.warn(
+          `The return value will be auto-reported via ${name}(). ` +
+            `In the future, call ${name}(value) explicitly to report and stop.`,
+        );
+      } else {
+        ctx.warn(
+          "Use a reporting tool instead of `return` to deliver results. " +
+            "`return` only surfaces the value in the observation — it does not stop the run or persist data.",
+        );
+      }
     }
     return next();
   };
@@ -116,6 +124,43 @@ export async function codeActLoop(
     return next();
   };
 
+  // Engine-default block middleware: if the block returns a concrete value
+  // and made no tool calls, treat it as a reportResult — stop the run.
+  const autoReport: BlockMiddleware = async (ctx, next) => {
+    const toolEntriesBefore = ctx.history.entries.filter(
+      (e) => e.type === "tool",
+    ).length;
+    const result = await next();
+    const toolEntriesAfter = ctx.history.entries.filter(
+      (e) => e.type === "tool",
+    ).length;
+
+    if (
+      !result.error &&
+      result.value !== undefined &&
+      toolEntriesAfter === toolEntriesBefore
+    ) {
+      const name = options.reportResult?.jsName ?? options.reportResult?.name;
+      if (options.reportResult && name) {
+        await options.reportResult.execute(result.value, {
+          cwd: context.cwd,
+        });
+        ctx.warn(
+          `No tools were called and a value was returned. ` +
+            `Auto-reported via ${name}(). The run will stop.`,
+        );
+      } else {
+        ctx.warn(
+          "No tools were called and a value was returned. " +
+            "This is treated as the final result — the run will stop. " +
+            "In the future, use a reporting tool (e.g. 'Report subtask result') instead.",
+        );
+      }
+      ctx.stop();
+    }
+    return result;
+  };
+
   // Merge engine defaults with config-supplied middlewares (engine first)
   const toolMiddlewares = [
     toolRepetition,
@@ -124,21 +169,37 @@ export async function codeActLoop(
   const blockMiddlewares = [
     warnReturn,
     blockRepetition,
+    autoReport,
     ...(middlewareSet?.blockMiddlewares ?? []),
   ];
 
-  const bindings = bindTools(context.tools, {
+  // Report tools are terminal: calling one stops the run. Bind them so the
+  // model can call them and they appear in the tool docs.
+  const stopTools = [options.reportResult, options.reportFailure].filter(
+    (t): t is NonNullable<typeof t> => t !== undefined,
+  );
+  const allTools = [...context.tools];
+  for (const tool of stopTools) {
+    if (!allTools.includes(tool)) {
+      allTools.push(tool);
+    }
+  }
+  const bindings = bindTools(allTools, {
     cwd: context.cwd,
     hooks,
     toolMiddlewares,
     history,
+    stopTools,
   });
   if (options.workspace) {
     bindings.direct.workspace = options.workspace;
   }
+  const blockStop = () => {
+    bindings.runtime.stopped = true;
+  };
   const repl =
     options.repl?.(bindings, hooks) ??
-    createRepl(bindings, hooks, { blockMiddlewares, history });
+    createRepl(bindings, hooks, { blockMiddlewares, history, stopRun: blockStop });
   const docs = renderToolDocs(bindings.tools);
   const messages = context.messages;
 
@@ -171,6 +232,12 @@ export async function codeActLoop(
           block,
           options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         );
+        if (result.error && options.reportFailure) {
+          await options.reportFailure.execute(result.error, {
+            cwd: context.cwd,
+          });
+          bindings.runtime.stopped = true;
+        }
         results.push(result);
         await hooks.onCodeEnd?.(result);
         if (result.error || repl.stopped || bindings.runtime.stopped) {

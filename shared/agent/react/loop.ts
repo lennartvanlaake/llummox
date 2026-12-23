@@ -6,6 +6,7 @@ import type {
   AgentRunResult,
   AnyTool,
   ChatMessage,
+  ReportTool,
   ToolCall,
 } from "../core/types";
 
@@ -23,11 +24,6 @@ export const reactLoop: AgentLoop = async (
     }
     byName.set(tool.name, tool);
   }
-
-  let stopped = false;
-  const stop = () => {
-    stopped = true;
-  };
 
   for (let step = 0; step < context.maxSteps; step++) {
     const response = await context.client.chat(context.messages, {
@@ -69,8 +65,9 @@ export const reactLoop: AgentLoop = async (
     }
 
     for (const call of toolCalls) {
-      await executeToolCall(context, byName, call, stop);
-      if (stopped) {
+      const tool = byName.get(call.function.name);
+      await executeToolCall(context, byName, call);
+      if (tool && (tool === context.reportResult || tool === context.reportFailure)) {
         return {
           text: message.content ?? "",
           messages: context.messages,
@@ -88,7 +85,6 @@ async function executeToolCall(
   context: LoopContext,
   byName: Map<string, AnyTool>,
   call: ToolCall,
-  stop: () => void,
 ): Promise<void> {
   const tool = byName.get(call.function.name);
   const parsed = parseArguments(call);
@@ -129,7 +125,6 @@ async function executeToolCall(
     const started = performance.now();
     const output = await tool.execute(parsed.value, {
       cwd: context.cwd,
-      stop,
       onUpdate: (result) =>
         logger.debug(
           `Tool ${call.function.name} update: ${result.content}`,

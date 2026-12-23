@@ -234,29 +234,25 @@ export function renderTodoWorkerTools(subtaskId: string, schema?: string) {
 
   const workerResultTool = defineTool({
     name: "Report subtask result",
+    jsName: "reportResult",
     description:
-      "Report this subtask's structured JSON result.",
-    parameters: Type.Object({
-      resultJSON: Type.String({
-        description: `The structured result as JSON. Schema: ${schema ?? "any JSON value"}`,
-      }),
-    }),
+      "Report this subtask's structured result and stop. Pass the value directly.",
+    parameters: Type.Any(),
 
-    execute: async (params, ctx) => {
+    execute: async (value) => {
       try {
         const subtask = crud.getSubtask(subtaskId);
         if (!subtask) {
           throw new Error(`No subtask with id ${subtaskId}`);
         }
 
-        const output = JSON.parse(params.resultJSON);
+        const output = typeof value === "string" ? JSON.parse(value) : value;
 
         crud.updateSubtask(subtaskId, {
           status: SubtaskStatus.done,
           output,
           error: null,
         });
-        ctx.stop();
         return toToolResult("ok");
       } catch (e) {
         return toToolResult({ error: (e as Error).message }, true);
@@ -264,22 +260,22 @@ export function renderTodoWorkerTools(subtaskId: string, schema?: string) {
     },
   });
 
-  const reportBlock = defineTool({
+  const reportFailure = defineTool({
     name: "Report blocking issue",
+    jsName: "reportFailure",
     description:
-      "Use when this subtask cannot be completed because its description, input or tools do not match reality.",
-    parameters: Type.Object({
-      blockedReason: Type.String(),
-    }),
+      "Use when this subtask cannot be completed. Pass the failure reason directly.",
+    parameters: Type.Any(),
 
-    execute: async (params, ctx) => {
+    execute: async (value) => {
       try {
+        const reason =
+          typeof value === "string" ? value : JSON.stringify(value);
         crud.updateSubtask(subtaskId, {
           status: SubtaskStatus.blocked,
-          error: params.blockedReason,
+          error: reason,
         });
-        logger.error(params.blockedReason);
-        ctx.stop();
+        logger.error(reason);
         return toToolResult("ok");
       } catch (e) {
         return toToolResult({ error: (e as Error).message }, true);
@@ -287,5 +283,5 @@ export function renderTodoWorkerTools(subtaskId: string, schema?: string) {
     },
   });
 
-  return { workerResultTool, reportBlock };
+  return { workerResultTool, reportFailure };
 }
