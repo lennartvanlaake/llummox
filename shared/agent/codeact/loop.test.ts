@@ -213,6 +213,14 @@ describe("codeActLoop", () => {
     expect(typeof bindings.namespace.update_task).toBe("function");
   });
 
+  test("tool docs list only the tools actually bound", () => {
+    const bindings = bindTools([addTool], { cwd: "/tmp" });
+    const docs = renderToolDocs(bindings.tools);
+    expect(docs).toContain("Available tools: `add`");
+    expect(docs).not.toContain("bash");
+    expect(docs).not.toContain("All tools are in scope");
+  });
+
   test("suggests a close tool name in the namespace", () => {
     const bindings = bindTools([addTool], { cwd: "/tmp" });
     expect(() => (bindings.namespace as any).ad).toThrow(
@@ -397,6 +405,42 @@ describe("codeActLoop", () => {
       expect(warnings.some((w) => w.includes("reportResult"))).toBe(true);
     });
 
+    test("warns on async IIFEs, function definitions and await calls", async () => {
+      const { tool } = makeReportTool();
+      const warnings: string[] = [];
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\n(async () => { const x = 1; })();\n```'),
+            completion('```js\nfunction helper() { return 1; }\n```'),
+            completion('```js\nconst value = await add({ a: 1, b: 2 });\n```'),
+            completion('```js\nreportResult("done");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [addTool],
+          maxSteps: 4,
+          cwd: "/tmp",
+        },
+        {
+          reportResult: tool,
+          hooks: {
+            onCodeEnd: (r) => {
+              if (r.warnings) warnings.push(...r.warnings);
+            },
+          },
+        },
+      );
+
+      expect(warnings).toHaveLength(3);
+      for (const w of warnings) {
+        expect(w).toContain("basic, synchronous JS");
+        expect(w).toContain("read({...}); write({...});");
+      }
+      expect(warnings[0]).toContain("async IIFE");
+      expect(warnings[1]).toContain("function definition");
+      expect(warnings[2]).toContain("await call");
+    });
+
     test("block errors are fed back and do not trigger reportFailure", async () => {
       const failures: unknown[] = [];
       const { tool: resultTool } = makeReportTool();
@@ -454,6 +498,172 @@ describe("codeActLoop", () => {
       );
 
       expect(errors).toEqual(["ReferenceError: find is not defined"]);
+    });
+
+    test("undefined function call is fed back as an error, not a crash", async () => {
+      const { tool: resultTool } = makeReportTool();
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nnonexistingfunction();\n```'),
+            completion('```js\nreportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: resultTool },
+      );
+
+      expect(result.steps).toBe(2);
+      expect(userMessages(result.messages)[1]).toContain(
+        "nonexistingfunction is not defined",
+      );
+    });
+
+    test("unawaited rejecting tool call does not become an unhandled rejection", async () => {
+      const errors: string[] = [];
+      const { tool: resultTool } = makeReportTool();
+      const failingTool = defineTool({
+        name: "bash",
+        jsName: "bash",
+        description: "Run a shell command.",
+        parameters: Type.Object({ cmd: Type.String() }),
+        execute: () => {
+          throw new Error("bash exploded");
+        },
+      });
+
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nbash({ cmd: "ls" });\n```'),
+            completion('```js\nreportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [failingTool],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        {
+          reportResult: resultTool,
+          hooks: {
+            onToolError: ({ error }) => errors.push(error.message),
+          },
+        },
+      );
+
+      expect(errors).toContain("bash: bash exploded");
+    });
+
+    test("thrown onCodeStart hook is fed back as an error observation", async () => {
+      const { tool: resultTool } = makeReportTool();
+      let calls = 0;
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nconsole.log("hi");\n```'),
+            completion('```js\nawait reportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        {
+          reportResult: resultTool,
+          hooks: {
+            onCodeStart: () => {
+              if (calls++ === 0) throw new Error("hook exploded");
+            },
+          },
+        },
+      );
+
+      expect(result.steps).toBe(2);
+      expect(userMessages(result.messages)[1]).toContain("hook exploded");
+    });
+
+    test("thrown block middleware error is fed back as an error observation", async () => {
+      const { tool: resultTool } = makeReportTool();
+      let calls = 0;
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nvoid 0;\n```'),
+            completion('```js\nawait reportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        {
+          reportResult: resultTool,
+          hooks: {
+            middleware: {
+              blockMiddlewares: [
+                async (_ctx, next) => {
+                  if (calls++ === 0) throw new Error("middleware exploded");
+                  return next();
+                },
+              ],
+            },
+          },
+        },
+      );
+
+      expect(result.steps).toBe(2);
+      expect(userMessages(result.messages)[1]).toContain("middleware exploded");
+    });
+
+    test("unawaited async IIFE error is fed back, not an unhandled rejection", async () => {
+      const { tool: resultTool } = makeReportTool();
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\n(async () => { await bash({ cmd: "ls" }); })();\n```'),
+            completion('```js\nreportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: resultTool },
+      );
+
+      expect(result.steps).toBe(2);
+      expect(userMessages(result.messages)[1]).toContain("bash is not defined");
+    });
+
+    test("auto-report failure is fed back as an error observation", async () => {
+      const reportTool = defineTool({
+        name: "Report subtask result",
+        jsName: "reportResult",
+        description: "Report a result.",
+        parameters: Type.Any(),
+        execute: () => {
+          throw new Error("auto-report exploded");
+        },
+      });
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion('```js\nreturn 42;\n```'),
+            completion('```js\nawait reportResult("recovered");\n```'),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: reportTool },
+      );
+
+      expect(result.steps).toBe(2);
+      expect(userMessages(result.messages)[1]).toContain("auto-report exploded");
     });
   });
 });

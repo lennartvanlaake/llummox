@@ -59,7 +59,7 @@ export function createRepl(
       let code: string;
       try {
         code = transpiler.transformSync(
-          `(async () => {\n${block.code}\n})()`,
+          `(async () => {\n${awaitDetachedAsyncIifes(block.code)}\n})()`,
         );
       } catch (error) {
         return {
@@ -216,4 +216,16 @@ function formatError(error: unknown): string {
     return `${error.name}: ${error.message}`;
   }
   return String(error);
+}
+
+/**
+ * A model-written `(async () => { ... })();` statement leaves its promise
+ * unobserved, so a rejection becomes an unhandled rejection that can kill the
+ * process. Await such IIFEs so errors stay inside the block.
+ */
+function awaitDetachedAsyncIifes(code: string): string {
+  return code.replace(
+    /(^|[\n;{]\s*)(\(\s*async\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)/gm,
+    (_match, prefix: string, iife: string) => `${prefix}await ${iife}`,
+  );
 }

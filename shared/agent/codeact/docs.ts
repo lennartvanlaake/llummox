@@ -24,7 +24,7 @@ export function renderToolDocs(tools: BoundTool[]): string {
     "- Use `state.key = value` for values that persist across blocks.",
     "- Use `return value` or let the last expression be the value to send it back as the observation.",
     "- `import`, `require()`, `process`, and `fetch` are not available.",
-    "- All tools are in scope: `read`, `apply`, `search`, `bash`, etc.",
+    `- Available tools: ${tools.map((tool) => `\`${tool.jsName}\``).join(", ") || "(none)"}. Only these names are callable.`,
     "",
     "## Functions",
     "",

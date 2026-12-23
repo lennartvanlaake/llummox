@@ -27,6 +27,8 @@ export type SubtasksRow = {
   createdAt: number;
   order: number;
   workspace?: string | string[] | null;
+  /** Template rendered at worker runtime; `${workspace.path}` inserts live workspace data. */
+  dataTemplate?: string | null;
 };
 
 export type TaskEventRow = {
@@ -77,6 +79,8 @@ export type NewSubtask = {
   order?: number;
   /** Workspace path(s) for scoped data access. */
   workspace?: string | string[] | null;
+  /** Template rendered at worker runtime; `${workspace.path}` inserts live workspace data. */
+  dataTemplate?: string | null;
 };
 
 export type SubtaskUpdate = Partial<
@@ -93,6 +97,7 @@ export type SubtaskUpdate = Partial<
     | "error"
     | "order"
     | "workspace"
+    | "dataTemplate"
   >
 >;
 

@@ -74,7 +74,7 @@ export type BlockMiddlewareContext = {
   state: Record<string, unknown>;
   warn: (message: string) => void;
   /** Prevent the block from executing. The observation will show the warning. */
-  block: (reason: string) => void;
+  blockCode: (reason: string) => void;
   /** Signal the loop to stop the run after this block. */
   stop: () => void;
 };
@@ -150,7 +150,7 @@ export async function runBlockMiddlewares(
     history,
     state,
     warn: (msg) => warnings.push(msg),
-    block: (reason) => {
+    blockCode: (reason) => {
       blocked = true;
       blockReason = reason;
     },

@@ -72,6 +72,33 @@ export async function codeActLoop(
   // Set up shared middleware history
   const history: MiddlewareHistory = createMiddlewareHistory();
 
+  // Engine-default block middleware: steer the model toward simple, synchronous
+  // tool calls such as read({...}); write({...});.
+  const warnComplexJs: BlockMiddleware = async (ctx, next) => {
+    const code = ctx.block.code;
+    const asyncIife = /\(\s*async\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(code);
+    const functionDef =
+      /\bfunction\s+[A-Za-z_$][\w$]*\s*\(/.test(code) ||
+      /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(code) ||
+      /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*async\s+function\b/.test(code);
+    const awaitCall = /\bawait\b/.test(code);
+    if (asyncIife || functionDef || awaitCall) {
+      const found = [
+        asyncIife && "an async IIFE",
+        functionDef && "a function definition",
+        awaitCall && "an await call",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      ctx.warn(
+        `Detected ${found}. Write basic, synchronous JS instead: ` +
+          `call tools directly, e.g. read({...}); write({...}); ` +
+          `with no await, async wrappers, or helper functions.`,
+      );
+    }
+    return next();
+  };
+
   // Engine-default block middleware: warn if the block uses `return <expr>` to
   // deliver a result instead of a dedicated reporting tool.
   const warnReturn: BlockMiddleware = async (ctx, next) => {
@@ -103,7 +130,7 @@ export async function codeActLoop(
       .at(-1);
     if (lastBlock && lastBlock.code === ctx.block.code) {
       ctx.warn("This block is identical to the previous one — blocking to avoid a loop.");
-      ctx.block("Identical block repeated — likely a loop");
+      ctx.blockCode("Identical block repeated — likely a loop");
       return {
         code: ctx.block.code,
         stdout: "",
@@ -145,9 +172,15 @@ export async function codeActLoop(
     ) {
       const name = options.reportResult?.jsName ?? options.reportResult?.name;
       if (options.reportResult && name) {
-        await options.reportResult.execute(result.value, {
-          cwd: context.cwd,
-        });
+        try {
+          await options.reportResult.execute(result.value, {
+            cwd: context.cwd,
+          });
+        } catch (error) {
+          result.error = `Auto-report via ${name} failed: ${toErrorMessage(error)}`;
+          result.value = undefined;
+          return result;
+        }
         ctx.warn(
           `No tools were called and a value was returned. ` +
             `Auto-reported via ${name}(). The run will stop.`,
@@ -170,6 +203,7 @@ export async function codeActLoop(
     ...(middlewareSet?.toolMiddlewares ?? []),
   ];
   const blockMiddlewares = [
+    warnComplexJs,
     warnReturn,
     blockRepetition,
     autoReport,
@@ -230,13 +264,30 @@ export async function codeActLoop(
 
     if (codeBlocks.length > 0) {
       for (const block of codeBlocks) {
-        await hooks.onCodeStart?.(block);
-        const result = await repl.run(
-          block,
-          options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        );
+        let result: CodeExecutionResult;
+        try {
+          await hooks.onCodeStart?.(block);
+          result = await repl.run(
+            block,
+            options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          );
+        } catch (error) {
+          result = {
+            code: block.code,
+            stdout: "",
+            error: toErrorMessage(error),
+            durationMs: 0,
+          };
+        }
         results.push(result);
-        await hooks.onCodeEnd?.(result);
+        try {
+          await hooks.onCodeEnd?.(result);
+        } catch (error) {
+          result.warnings = [
+            ...(result.warnings ?? []),
+            `onCodeEnd hook failed: ${toErrorMessage(error)}`,
+          ];
+        }
         if (result.error || repl.stopped || bindings.runtime.stopped) {
           break;
         }
@@ -254,14 +305,28 @@ export async function codeActLoop(
       }
     }
 
-    await context.onStep?.({
-      step,
-      messages,
-      response,
-      codeBlocks,
-      results,
-    });
+    try {
+      await context.onStep?.({
+        step,
+        messages,
+        response,
+        codeBlocks,
+        results,
+      });
+    } catch (error) {
+      messages.push({
+        role: "user",
+        content: `<observation>onStep hook failed: ${toErrorMessage(error)}</observation>`,
+      });
+    }
   }
 
   throw new MaxStepsError(context.maxSteps, messages);
+}
+
+function toErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return `${error.name}: ${error.message}`;
+  }
+  return String(error);
 }

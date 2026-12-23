@@ -249,6 +249,11 @@ For every subtask:
 - reportSchema: TS schema for the worker's structured result;
 - workspace: path to workspace data the worker needs, e.g. "tasks.research.output".
   Omit if the worker doesn't need workspace access.
+- dataTemplate (required): the text shown to the worker as TASK DATA VIEW.
+  It is rendered at worker runtime: write \${workspace.path} to insert the live
+  workspace value as JSON. Label each value with a short explanation, e.g.
+  "Source pages (from research): \${workspace.tasks.research.output.pages}".
+  Only reference paths inside this subtask's workspace scope.
 Do not execute the work. Do not repeat one subtask's job in another.`;
 }
 

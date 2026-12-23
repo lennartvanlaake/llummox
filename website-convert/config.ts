@@ -48,14 +48,14 @@ export function createTargetResearchTask(targetDir: string): TaskPreset {
     worker: {
       cwd: targetDir,
       tools: [readTool, searchTool],
-      systemPromptAppend: `This directory is a template for an 11ty + Sveltia site. Research its content to create a plan for replacing the website content of the starter template with the content of the website researched in the previous task. The source site analysis is available at workspace.tasks.research.output (layouts, structures, pages).`,
+      systemPromptAppend: `This directory is a template for an 11ty + Sveltia site. Read only its documentation and configuration files (README, 11ty config, collection/layout files, CMS config) to learn the target format. Report what each file says about how content, layouts, collections and the CMS are structured. Do NOT compare against the source site or plan a migration yourself; just read the docs and report their contents factually.`,
     },
     decomposer: {
-      systemPromptAppend: `Create subtasks to audit the template structure (layouts, collections, CMS config). Each subtask should reference workspace.tasks.research.output via its workspace field if it needs the source site data.`,
+      systemPromptAppend: `Create small read-only subtasks that each inspect a specific doc or config file (README, 11ty config, collection/layout files, CMS config). Pass only the exact file paths each subtask needs; never pass the whole directory tree. Do not create subtasks that plan a migration. For each subtask set dataTemplate to a short labelled description of its data view, interpolating any live values with \${workspace.path}, e.g. "Target config files: \${workspace.tasks.targetResearch.output.files}".`,
     },
     merger: {
       systemPromptAppend:
-        "The result must describe all information needed to plan a migration from the original website to the target repo. It will be passed to the build task as input alongside research output (layouts, structures, pages).",
+        "Using only the docs and config reported by the subtasks, derive a concrete plan for turning the origin site into this target format: which files to create or replace, how to map content into layouts, collections and CMS config. Include the factual file inventory plus your suggested steps. This result is passed to the build task alongside the source site analysis (layouts, structures, pages).",
     },
   };
 }

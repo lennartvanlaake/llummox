@@ -75,6 +75,10 @@ export function renderDecomposerTools(
             "Workspace path for scoped data access, e.g. 'tasks.research.output' or [\"tasks.research.output\", \"tasks.targetResearch.output\"]. Use '.' for full read-only access. The worker's `workspace` global will be scoped to this path.",
         }),
       ),
+      dataTemplate: Type.String({
+        description:
+          "Text shown to the worker as TASK DATA VIEW. Interpolate live workspace values with ${workspace.path}, e.g. 'Source pages: ${workspace.tasks.research.output.pages}. Target file: ${workspace.tasks.targetResearch.output.files[0]}'. Paths must be in the subtask's workspace scope. Include a label for each value so the worker knows what it is.",
+      }),
     }),
     execute: async (params) => {
       try {
@@ -88,6 +92,7 @@ export function renderDecomposerTools(
           schema: params.reportSchema ?? "",
           status: SubtaskStatus.proposed,
           workspace: params.workspace,
+          dataTemplate: params.dataTemplate,
         });
         return toToolResult(
           `Created proposed subtask ${subtask.id} at order ${subtask.order}.`,
@@ -113,6 +118,7 @@ export function renderDecomposerTools(
       workspace: Type.Optional(
         Type.Union([Type.String(), Type.Array(Type.String())]),
       ),
+      dataTemplate: Type.Optional(Type.String()),
     }),
     execute: async (params) => {
       try {
@@ -135,6 +141,9 @@ export function renderDecomposerTools(
             : {}),
           ...(params.workspace !== undefined
             ? { workspace: params.workspace }
+            : {}),
+          ...(params.dataTemplate !== undefined
+            ? { dataTemplate: params.dataTemplate }
             : {}),
         });
         return toToolResult("updated");

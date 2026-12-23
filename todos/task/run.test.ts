@@ -132,6 +132,7 @@ class ScriptedClient implements ChatClient {
             kind: "page",
             input: { source: "index.html" },
             reportSchema: subtaskSchema,
+            dataTemplate: "Source file: index.html",
           }),
         ]);
       }
@@ -144,6 +145,7 @@ class ScriptedClient implements ChatClient {
             kind: "page",
             input: { source: "index.html" },
             reportSchema: subtaskSchema,
+            dataTemplate: "Source file: index.html",
           }),
         ]);
       }

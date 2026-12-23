@@ -4,7 +4,7 @@ import { getSubtask, updateSubtask } from "../../crud";
 import { renderTodoWorkerTools } from "../../tools";
 import type { ResolvedTaskConfig } from "../config";
 import type { SubtasksRow, TasksRow } from "../../types";
-import { json, errorText } from "../utils";
+import { json, errorText, renderDataTemplate } from "../utils";
 import { runSubtaskChecks } from "./checks";
 
 const workerSystemPrompt = `You are a worker. Execute exactly one subtask and report structured JSON.
@@ -73,14 +73,23 @@ export async function executeSubtask(
     workspaceView = config.workspace.createScope(subtask.workspace);
   }
 
-  const view = config.workerData ? config.workerData(task.data, subtask) : task.data;
+  if (!subtask.dataTemplate) {
+    throw new Error(
+      `Subtask ${subtask.id} has no dataTemplate. The decomposer must supply one.`,
+    );
+  }
+  const dataView = renderDataTemplate(
+    subtask.dataTemplate,
+    config.workspace,
+    subtask.workspace,
+  );
   const prompt = `TASK CONTEXT ONLY: ${task.prompt}
 
 SUBTASK: ${subtask.title}
 DESCRIPTION: ${subtask.description}
 KIND: ${subtask.kind ?? "none"}
 INPUT: ${json(subtask.input)}
-TASK DATA VIEW: ${json(view)}
+TASK DATA VIEW: ${dataView}
 ATTEMPT: ${subtask.attempts + 1}
 ${subtask.error ? `PRIOR ERROR: ${subtask.error}` : ""}
 

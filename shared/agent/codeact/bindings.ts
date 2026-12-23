@@ -230,11 +230,11 @@ function makeCall(
 
       return execute();
     }))();
-    if (opts.isStopTool) {
-      // Await-less stop calls leave the rejection unobserved; acknowledge it
-      // here while still surfacing StopRun to callers that await.
-      void pending.catch(() => {});
-    }
+    // Model code may call a tool without awaiting it. Such fire-and-forget
+    // calls leave the rejection unobserved, which crashes the process as an
+    // unhandled rejection. Absorb it here; callers that await still get the
+    // rejection, and reportError already logs it via onToolError.
+    void pending.catch(() => {});
     return pending;
   };
 }

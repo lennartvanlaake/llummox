@@ -9,6 +9,7 @@ SET status = :status,
     attempts = :attempts,
     error = :error,
     "order" = :order,
-    workspace = :workspace
+    workspace = :workspace,
+    dataTemplate = :dataTemplate
 WHERE id = :id
 RETURNING *;

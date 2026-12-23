@@ -1,5 +1,6 @@
 import type { CheckResult } from "./config";
 import type { TraceCtx, ChatClient } from "../../shared/agent/core/types";
+import { resolvePath, type WorkspaceStore } from "../../shared/agent/workspace/store";
 import {
   getTask,
   listSubtasks,
@@ -20,6 +21,48 @@ function truncate(value: string, max: number) {
 
 export function json(value: unknown, max = 8000) {
   return truncate(JSON.stringify(value ?? null, null, 2), max);
+}
+
+/**
+ * Render a subtask's data template at worker runtime. Each `${workspace.path}`
+ * placeholder is replaced with the JSON value at that path in the workspace.
+ * Paths must fall within the subtask's declared workspace scope.
+ */
+export function renderDataTemplate(
+  template: string,
+  workspace: WorkspaceStore | undefined,
+  scope: string | string[] | null | undefined,
+  max = 8000,
+): string {
+  const root = workspace?.getRoot();
+  return truncate(
+    template.replace(/\$\{workspace\.([^}]+)\}/g, (match, rawPath: string) => {
+      const path = rawPath.trim();
+      const scopes = Array.isArray(scope) ? scope : scope ? [scope] : [];
+      const allowed =
+        scopes.length === 0 ||
+        scopes.some(
+          (s) =>
+            s === "." ||
+            path === s ||
+            path.startsWith(`${s}.`) ||
+            path.startsWith(`${s}[`),
+        );
+      if (!allowed) {
+        return `${match} [path not in subtask workspace scope]`;
+      }
+      if (!root) {
+        return `${match} [workspace unavailable]`;
+      }
+      try {
+        const { target } = resolvePath(root, path);
+        return JSON.stringify(target ?? null, null, 2);
+      } catch (error) {
+        return `${match} [${errorText(error)}]`;
+      }
+    }),
+    max,
+  );
 }
 
 export function subtaskSummary(subtask: SubtasksRow) {

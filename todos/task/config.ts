@@ -67,7 +67,6 @@ export type TaskConfig = {
   maxReplans?: number;
   replanEvery?: number;
   inputMaxChars?: number;
-  workerData?: (data: unknown, subtask: SubtasksRow) => unknown;
 };
 
 export type ResolvedTaskConfig = TaskConfig & {
