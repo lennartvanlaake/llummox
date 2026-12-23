@@ -138,6 +138,7 @@ export type CodeExecutionResult = {
   value?: unknown;
   stdout: string;
   error?: string;
+  warnings?: string[];
   durationMs: number;
 };
 

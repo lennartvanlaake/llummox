@@ -1,4 +1,5 @@
 import type { AnyTool, ChatClient } from "../../shared/agent/core/types";
+import type { MiddlewareSet } from "../../shared/agent/codeact/middleware";
 import { WorkspaceStore } from "../../shared/agent/workspace/store";
 import type { SubtasksRow, TasksRow } from "../types";
 
@@ -55,6 +56,8 @@ export type TaskConfig = {
   /** Shared workspace store for cross-task data. */
   workspace?: WorkspaceStore;
   worker?: AgentOptions;
+  /** Middleware for the code-act worker agent (block-level and tool-level). */
+  workerMiddlewares?: MiddlewareSet;
   decomposer?: AgentOptions;
   merger?: AgentOptions;
   checks?: TaskCheck[];

@@ -126,6 +126,7 @@ async function executeToolCall(
   }
 
   try {
+    const started = performance.now();
     const output = await tool.execute(parsed.value, {
       cwd: context.cwd,
       stop,
@@ -134,16 +135,22 @@ async function executeToolCall(
           `Tool ${call.function.name} update: ${result.content}`,
         ),
     });
+    const durationMs = performance.now() - started;
     const result = toToolResult(output);
+    if (result.isError) {
+      logger.error(`Tool ${call.function.name} failed: ${result.content}`);
+    } else {
+      logger.warn(
+        `Tool ${call.function.name} -> ${result.content} (${Math.round(durationMs)}ms)`,
+      );
+    }
     context.messages.push({
       role: "tool",
       tool_call_id: call.id,
       content: result.content,
     });
   } catch (error) {
-    logger.error(
-      `Tool ${call.function.name} failed: ${(error as Error).message}`,
-    );
+    logger.warn(`Tool ${call.function.name} -> error (${(error as Error).message})`);
     context.messages.push({
       role: "tool",
       tool_call_id: call.id,

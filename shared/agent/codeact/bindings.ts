@@ -2,6 +2,8 @@ import { toToolResult, validateSchema } from "../core/tool";
 import type { AnyTool, ToolOutput, ToolResult } from "../core/types";
 import { closestName, normalizeKey, toJsName, uniqueJsName } from "./names";
 import type { CodeActHooks } from "./types";
+import { BlockedToolCall, runToolMiddlewares } from "./middleware";
+import type { MiddlewareHistory, ToolMiddleware } from "./middleware";
 
 export class ToolCallError extends Error {
   constructor(
@@ -39,6 +41,8 @@ export type BindingSet = {
   direct: Record<string, unknown>;
   namespace: Record<string, (...args: unknown[]) => unknown>;
   runtime: ToolRuntime;
+  /** Exposed for loop wiring. */
+  _middlewareHistory?: MiddlewareHistory;
 };
 
 const SPECIAL_KEYS = new Set([
@@ -64,7 +68,12 @@ const SPECIAL_KEYS = new Set([
  */
 export function bindTools(
   tools: AnyTool[],
-  options: { cwd: string; hooks?: CodeActHooks },
+  options: {
+    cwd: string;
+    hooks?: CodeActHooks;
+    toolMiddlewares?: ToolMiddleware[];
+    history?: MiddlewareHistory;
+  },
 ): BindingSet {
   const hooks = options.hooks ?? {};
   const runtime: ToolRuntime = {
@@ -82,7 +91,10 @@ export function bindTools(
       tool,
       originalName: tool.name,
       jsName,
-      call: makeCall(tool, jsName, runtime, hooks),
+      call: makeCall(tool, jsName, runtime, hooks, {
+        toolMiddlewares: options.toolMiddlewares,
+        history: options.history,
+      }),
     };
   });
 
@@ -91,7 +103,13 @@ export function bindTools(
     direct[item.jsName] = item.call;
   }
 
-  return { tools: bound, direct, namespace: makeNamespace(bound), runtime };
+  return {
+    tools: bound,
+    direct,
+    namespace: makeNamespace(bound),
+    runtime,
+    _middlewareHistory: options.history,
+  };
 }
 
 function makeCall(
@@ -99,6 +117,10 @@ function makeCall(
   jsName: string,
   runtime: ToolRuntime,
   hooks: CodeActHooks,
+  opts: {
+    toolMiddlewares?: ToolMiddleware[];
+    history?: MiddlewareHistory;
+  },
 ): (...args: unknown[]) => unknown {
   return (...args: unknown[]) => {
     const params = args.length === 0 ? {} : args[0];
@@ -114,43 +136,95 @@ function makeCall(
         );
       }
 
-      let output: ToolOutput | Promise<ToolOutput>;
-      try {
-        output = tool.execute(params as never, {
-          cwd: runtime.cwd,
-          stop: runtime.stop,
-          onUpdate: (result) => hooks.onToolUpdate?.({ ...event, result }),
-        });
-      } catch (error) {
-        throw reportError(error, tool, event, started, hooks);
-      }
+      // Wrap the actual execution with the tool middleware chain
+      const execute = () => {
+        let output: ToolOutput | Promise<ToolOutput>;
+        try {
+          output = tool.execute(params as never, {
+            cwd: runtime.cwd,
+            stop: runtime.stop,
+            onUpdate: (result) => hooks.onToolUpdate?.({ ...event, result }),
+          });
+        } catch (error) {
+          throw reportError(error, tool, event, started, hooks);
+        }
 
-      return after(
-        output,
-        (raw) => {
-          const result = toToolResult(raw);
-          return after(
-            hooks.onToolResult?.({
-              ...event,
+        return after(
+          output,
+          (raw) => {
+            const result = toToolResult(raw);
+            opts.history?.record({
+              type: "tool",
+              name: tool.name,
+              jsName,
+              args: params,
               result,
               durationMs: performance.now() - started,
-            }),
-            () => {
-              if (result.isError) {
-                throw new ToolCallError(tool.name, result.content);
-              }
-              const value = unwrapToolOutput(raw, result);
-              if (runtime.stopped) {
-                throw new StopRun(value);
-              }
-              return value;
-            },
-          );
-        },
-        (error) => {
-          throw reportError(error, tool, event, started, hooks);
-        },
-      );
+              timestamp: Date.now(),
+            });
+            return after(
+              hooks.onToolResult?.({
+                ...event,
+                result,
+                durationMs: performance.now() - started,
+              }),
+              () => {
+                if (result.isError) {
+                  throw new ToolCallError(tool.name, result.content);
+                }
+                const value = unwrapToolOutput(raw, result);
+                if (runtime.stopped) {
+                  throw new StopRun(value);
+                }
+                return value;
+              },
+            );
+          },
+          (error) => {
+            opts.history?.record({
+              type: "tool",
+              name: tool.name,
+              jsName,
+              args: params,
+              error: error instanceof Error ? error.message : String(error),
+              durationMs: performance.now() - started,
+              timestamp: Date.now(),
+            });
+            throw reportError(error, tool, event, started, hooks);
+          },
+        );
+      };
+
+      if (opts.toolMiddlewares && opts.toolMiddlewares.length > 0) {
+        return after(
+          runToolMiddlewares(
+            tool,
+            jsName,
+            params,
+            opts.history!,
+            opts.toolMiddlewares,
+            execute,
+          ),
+          (output) => output,
+          (error) => {
+            if (error instanceof BlockedToolCall) {
+              // Record the block as a history entry
+              opts.history?.record({
+                type: "tool",
+                name: tool.name,
+                jsName,
+                args: params,
+                error: error.message,
+                durationMs: performance.now() - started,
+                timestamp: Date.now(),
+              });
+            }
+            throw reportError(error, tool, event, started, hooks);
+          },
+        );
+      }
+
+      return execute();
     });
   };
 }
@@ -238,6 +312,10 @@ function reportError(
   started: number,
   hooks: CodeActHooks,
 ): ToolCallError {
+  // StopRun must propagate through unmodified — the REPL catches it.
+  if (error instanceof StopRun) {
+    throw error;
+  }
   const reported = error instanceof Error ? error : new Error(String(error));
   hooks.onToolError?.({
     ...event,

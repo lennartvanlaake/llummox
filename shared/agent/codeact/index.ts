@@ -7,3 +7,21 @@ export { createRepl } from "./repl";
 export { extractCodeBlocks, renderObservation } from "./code";
 export { renderToolDocs } from "./docs";
 export { toJsName } from "./names";
+export {
+  createMiddlewareHistory,
+  BlockedToolCall,
+  BlockedCodeBlock,
+  runBlockMiddlewares,
+  runToolMiddlewares,
+} from "./middleware";
+export type {
+  MiddlewareHistory,
+  HistoryEntry,
+  ToolHistoryEntry,
+  BlockHistoryEntry,
+  BlockMiddleware,
+  BlockMiddlewareContext,
+  ToolMiddleware,
+  ToolMiddlewareContext,
+  MiddlewareSet,
+} from "./middleware";

@@ -4,6 +4,8 @@ import type { CodeBlock, CodeExecutionResult } from "../core/types";
 import { StopRun } from "./bindings";
 import type { BindingSet } from "./bindings";
 import type { CodeActHooks, Repl } from "./types";
+import { runBlockMiddlewares } from "./middleware";
+import type { BlockMiddleware, MiddlewareHistory } from "./middleware";
 
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 
@@ -11,7 +13,14 @@ const transpiler = new Bun.Transpiler({ loader: "ts" });
  * A persistent `node:vm` REPL. State survives across blocks; each block runs in
  * an async IIFE so `await` and top-level `return` both work.
  */
-export function createRepl(bindings: BindingSet, hooks: CodeActHooks): Repl {
+export function createRepl(
+  bindings: BindingSet,
+  hooks: CodeActHooks,
+  opts?: {
+    blockMiddlewares?: BlockMiddleware[];
+    history?: MiddlewareHistory;
+  },
+): Repl {
   const output: string[] = [];
   const state: Record<string, unknown> = {};
   const sandbox = {
@@ -44,47 +53,92 @@ export function createRepl(bindings: BindingSet, hooks: CodeActHooks): Repl {
     output.length = 0;
     const started = performance.now();
 
-    let code: string;
-    try {
-      // Wrap before transpiling: Bun treats top-level `await` as ESM, which
-      // rejects a top-level `return`. Inside the async IIFE both are valid.
-      code = transpiler.transformSync(`(async () => {\n${block.code}\n})()`);
-    } catch (error) {
-      return {
-        code: block.code,
-        stdout: drain(output),
-        error: formatError(error),
-        durationMs: performance.now() - started,
-      };
-    }
-
-    try {
-      const script = new vm.Script(code, { filename: "codeact.js" });
-      const promise = script.runInContext(context, { timeout: timeoutMs });
-      const value = await withDeadline(promise as Promise<unknown>, timeoutMs);
-      return {
-        code: block.code,
-        value,
-        stdout: drain(output),
-        durationMs: performance.now() - started,
-      };
-    } catch (error) {
-      if (error instanceof StopRun) {
-        bindings.runtime.stopped = true;
+    const execute = async (): Promise<CodeExecutionResult> => {
+      let code: string;
+      try {
+        code = transpiler.transformSync(
+          `(async () => {\n${block.code}\n})()`,
+        );
+      } catch (error) {
         return {
           code: block.code,
-          value: error.value,
           stdout: drain(output),
+          error: formatError(error),
           durationMs: performance.now() - started,
         };
       }
-      return {
-        code: block.code,
-        stdout: drain(output),
-        error: formatError(error),
-        durationMs: performance.now() - started,
-      };
+
+      try {
+        const script = new vm.Script(code, { filename: "codeact.js" });
+        const promise = script.runInContext(context, { timeout: timeoutMs });
+        const value = await withDeadline(
+          promise as Promise<unknown>,
+          timeoutMs,
+        );
+
+        const result: CodeExecutionResult = {
+          code: block.code,
+          value,
+          stdout: drain(output),
+          durationMs: performance.now() - started,
+        };
+
+        opts?.history?.record({
+          type: "block",
+          code: block.code,
+          result,
+          timestamp: Date.now(),
+        });
+
+        return result;
+      } catch (error) {
+        if (error instanceof StopRun) {
+          bindings.runtime.stopped = true;
+          const result = {
+            code: block.code,
+            value: error.value,
+            stdout: drain(output),
+            durationMs: performance.now() - started,
+          };
+          opts?.history?.record({
+            type: "block",
+            code: block.code,
+            result,
+            timestamp: Date.now(),
+          });
+          return result;
+        }
+        const result = {
+          code: block.code,
+          stdout: drain(output),
+          error: formatError(error),
+          durationMs: performance.now() - started,
+        };
+        opts?.history?.record({
+          type: "block",
+          code: block.code,
+          result,
+          timestamp: Date.now(),
+        });
+        return result;
+      }
+    };
+
+    if (opts?.blockMiddlewares && opts.blockMiddlewares.length > 0) {
+      const { result, warnings } = await runBlockMiddlewares(
+        block,
+        state,
+        opts.history ?? bindings._middlewareHistory!,
+        opts.blockMiddlewares,
+        execute,
+      );
+      if (warnings.length > 0) {
+        result.warnings = [...(result.warnings ?? []), ...warnings];
+      }
+      return result;
     }
+
+    return execute();
   };
 
   return {

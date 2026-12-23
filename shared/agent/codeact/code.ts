@@ -64,6 +64,11 @@ export function renderObservation(results: CodeExecutionResult[]): string {
       } else {
         lines.push(`return: ${formatValue(result.value)}`);
       }
+      if (result.warnings?.length) {
+        for (const w of result.warnings) {
+          lines.push(`warn: ${w}`);
+        }
+      }
       if (result.stdout.trim()) {
         lines.push(`stdout:\n${result.stdout.trim()}`);
       }

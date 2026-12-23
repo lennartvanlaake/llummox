@@ -44,6 +44,9 @@ function createWorker(
     temperature: config.worker.temperature,
     maxTokens: config.worker.maxTokens,
     workspace: workspaceView,
+    hooks: config.workerMiddlewares
+      ? { middleware: config.workerMiddlewares }
+      : undefined,
   });
 }
 

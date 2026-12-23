@@ -28,6 +28,8 @@ export type ConsoleEvent = {
   args: unknown[];
 };
 
+import type { MiddlewareSet } from "./middleware";
+
 export type CodeActHooks = {
   onToolCall?: (event: ToolCallEvent) => void | Promise<void>;
   onToolResult?: (event: ToolResultEvent) => void | Promise<void>;
@@ -36,10 +38,15 @@ export type CodeActHooks = {
   onConsole?: (event: ConsoleEvent) => void;
   onCodeStart?: (block: CodeBlock) => void | Promise<void>;
   onCodeEnd?: (result: CodeExecutionResult) => void | Promise<void>;
+  /** Middleware pipeline for intercepting blocks and tool calls. */
+  middleware?: MiddlewareSet;
 };
 
 export type Repl = {
-  run(block: CodeBlock, timeoutMs: number): Promise<CodeExecutionResult>;
+  run(
+    block: CodeBlock,
+    timeoutMs: number,
+  ): Promise<CodeExecutionResult & { warnings?: string[] }>;
   readonly state: Record<string, unknown>;
   readonly stopped: boolean;
 };
