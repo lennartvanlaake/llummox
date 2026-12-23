@@ -232,12 +232,6 @@ export async function codeActLoop(
           block,
           options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         );
-        if (result.error && options.reportFailure) {
-          await options.reportFailure.execute(result.error, {
-            cwd: context.cwd,
-          });
-          bindings.runtime.stopped = true;
-        }
         results.push(result);
         await hooks.onCodeEnd?.(result);
         if (result.error || repl.stopped || bindings.runtime.stopped) {

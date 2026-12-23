@@ -397,8 +397,9 @@ describe("codeActLoop", () => {
       expect(warnings.some((w) => w.includes("reportResult"))).toBe(true);
     });
 
-    test("throwing block calls reportFailure and keeps the error in the result", async () => {
+    test("block errors are fed back and do not trigger reportFailure", async () => {
       const failures: unknown[] = [];
+      const { tool: resultTool } = makeReportTool();
       const failureTool = defineTool({
         name: "Report failure",
         jsName: "reportFailure",
@@ -412,22 +413,20 @@ describe("codeActLoop", () => {
       const result = await codeActLoop(
         {
           client: new FakeChatClient([
-            completion('```js\nthrow new Error("boom");\n```'),
+            completion('```js\nfind([1], (x) => x > 0);\n```'),
+            completion('```js\nreportResult("recovered");\n```'),
           ]),
           messages: [{ role: "user", content: "go" }],
           tools: [],
           maxSteps: 3,
           cwd: "/tmp",
         },
-        { reportFailure: failureTool },
+        { reportResult: resultTool, reportFailure: failureTool },
       );
 
-      expect(result.finishReason).toBe("stop");
-      expect(result.steps).toBe(1);
-      expect(failures).toHaveLength(1);
-      expect(String(failures[0])).toContain("boom");
-      const observation = userMessages(result.messages)[1];
-      expect(observation).toContain("boom");
+      expect(result.steps).toBe(2);
+      expect(failures).toEqual([]);
+      expect(userMessages(result.messages)[1]).toContain("find is not defined");
     });
   });
 });
