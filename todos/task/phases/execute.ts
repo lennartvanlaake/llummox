@@ -15,8 +15,8 @@ const workerSystemPrompt = `You are a worker. Execute exactly one subtask and re
 Use only the provided data and task context. Do not do work outside your subtask.
 If the subtask cannot be completed, report the blocking issue.
 
-Your input data is available as the JavaScript global \`data\`. Access it in code, e.g. \`data.city\`.
-Report your result as an object matching the RESULT TYPE below.
+Your input data is available as the JavaScript global \`data\`.
+Report your result as an object matching the declared result type below.
 
 You MUST write JavaScript code blocks to call one of the available tools.
 Never respond with plain text alone — always include a JS code block that
@@ -27,7 +27,7 @@ function createWorker(
   subtask: SubtasksRow,
   config: ResolvedTaskConfig,
   data: Record<string, unknown>,
-  typeInfo: string,
+  declarations: string[],
 ) {
   const workerTools = renderTodoWorkerTools(
     subtask.id,
@@ -42,11 +42,12 @@ function createWorker(
       workerTools.reportFailure,
       ...(config.worker.tools ?? []),
     ],
-    systemPrompt: `${workerSystemPrompt}\n\n${typeInfo}\n${config.worker.systemPromptAppend ?? ""}`,
+    systemPrompt: `${workerSystemPrompt}\n${config.worker.systemPromptAppend ?? ""}`,
     maxSteps: config.worker.maxSteps ?? 14,
     temperature: config.worker.temperature,
     maxTokens: config.worker.maxTokens,
     globals: { data },
+    declarations,
     reportResult: workerTools.workerResultTool,
     reportFailure: workerTools.reportFailure,
     hooks: config.workerMiddlewares
@@ -55,15 +56,11 @@ function createWorker(
   });
 }
 
-function renderTypeInfo(subtask: SubtasksRow) {
+function renderDeclarations(subtask: SubtasksRow) {
   const blocks: string[] = [];
-  if (subtask.inputSchema) {
-    blocks.push(`INPUT DATA TYPE:\n${subtask.inputSchema}`);
-  }
-  if (subtask.schema) {
-    blocks.push(`RESULT TYPE:\n${subtask.schema}`);
-  }
-  return blocks.join("\n\n");
+  if (subtask.inputSchema) blocks.push(subtask.inputSchema);
+  if (subtask.schema) blocks.push(subtask.schema);
+  return blocks;
 }
 
 export async function executeSubtask(
@@ -163,7 +160,7 @@ Report your structured result with the result tool. If the subtask is wrong or i
       subtask,
       config,
       data,
-      renderTypeInfo(subtask),
+      renderDeclarations(subtask),
     );
   } catch (error) {
     return { kind: "retry", error: `Failed to create worker: ${errorText(error)}` };

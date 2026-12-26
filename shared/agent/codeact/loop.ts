@@ -240,7 +240,9 @@ export async function codeActLoop(
   const repl =
     options.repl?.(bindings, hooks) ??
     createRepl(bindings, hooks, { blockMiddlewares, history, stopRun: blockStop });
-  const docs = renderToolDocs(bindings.tools);
+  const docs = renderToolDocs(bindings.tools, {
+    declarations: options.declarations,
+  });
   const messages = context.messages;
 
   for (let step = 0; step < context.maxSteps; step++) {

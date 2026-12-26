@@ -63,6 +63,8 @@ export type CodeActAgentConfig = Omit<ReActAgentConfig, "loop" | "tools"> & {
   workspace?: object;
   /** Additional named globals injected into the REPL sandbox. */
   globals?: Record<string, unknown>;
+  /** TS declarations injected into the generated tool docs. */
+  declarations?: string[];
   /** Terminal tool for successful results; also used for bare `return` values. */
   reportResult?: ReportTool;
   /** Terminal tool for failures; also used when a block throws. */
@@ -77,6 +79,8 @@ export type CodeActLoopOptions = {
   workspace?: object;
   /** Additional named globals injected into the REPL sandbox. */
   globals?: Record<string, unknown>;
+  /** TS declarations injected into the generated tool docs. */
+  declarations?: string[];
   /** Terminal tool for successful results; also used for bare `return` values. */
   reportResult?: ReportTool;
   /** Terminal tool for failures; also used when a block throws. */

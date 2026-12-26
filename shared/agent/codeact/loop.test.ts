@@ -207,10 +207,36 @@ describe("codeActLoop", () => {
     const bindings = bindTools([collected!], { cwd: "/tmp" });
     const docs = renderToolDocs(bindings.tools);
     expect(docs).toContain(
-      "updateTask({ status?: string }): Promise<unknown>",
+      "declare function updateTask({ status?: string }): any;",
     );
-    expect(docs).toContain('// tool name: "Update task"');
+    expect(docs).toContain(" * Update a task.");
     expect(typeof bindings.namespace.update_task).toBe("function");
+  });
+
+  test("docs render TS declarations with JSDoc params and injected declarations", () => {
+    const tool = defineTool({
+      name: "Get weather",
+      description: "Get the current weather.",
+      parameters: Type.Object({
+        city: Type.String({ description: "city name" }),
+      }),
+      execute: () => ({ temp: 20 }),
+    });
+    const bindings = bindTools([tool], { cwd: "/tmp" });
+    const docs = renderToolDocs(bindings.tools, {
+      declarations: ["declare const data: { city: string }"],
+    });
+
+    expect(docs).toContain("## Declarations");
+    expect(docs).toContain("declare const data: { city: string }");
+    expect(docs).toContain("## Data access");
+    expect(docs).toContain("data.city");
+    expect(docs).toContain("workspace.<path>");
+    expect(docs).toContain("ONLY the globals declared below and the tools listed above are available.");
+    expect(docs).toContain(" * @param city - city name");
+    expect(docs).toContain("declare function getWeather({ city: string }): any;");
+    expect(docs).not.toContain("Promise<");
+    expect(docs).toContain('exampleTool("exampleArg")');
   });
 
   test("tool docs list only the tools actually bound", () => {

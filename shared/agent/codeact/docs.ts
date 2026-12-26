@@ -10,25 +10,65 @@ type JsonSchema = {
   anyOf?: unknown[];
   oneOf?: unknown[];
   items?: unknown;
+  description?: string;
+};
+
+export type ToolDocsOptions = {
+  /** TS declarations (e.g. `declare const data: {...}`) injected into the docs. */
+  declarations?: string[];
 };
 
 /** Render the tool docs injected into the code-act system prompt. */
-export function renderToolDocs(tools: BoundTool[]): string {
+export function renderToolDocs(
+  tools: BoundTool[],
+  options: ToolDocsOptions = {},
+): string {
   const lines = [
     "## REPL",
     "",
-    "Each ```js block runs in a persistent async REPL.",
-    "Code is wrapped in `(async () => { ... })()` — the last expression's value is the return value.",
+    "Each ```js block runs in a persistent REPL. Write calls as single-line",
+    "expressions — the value of the last expression is returned automatically:",
     "",
-    "- Await every tool call: `const value = await read({ path: \"a.ts\" })`.",
-    "- Use `state.key = value` for values that persist across blocks.",
-    "- Use `return value` or let the last expression be the value to send it back as the observation.",
-    "- `import`, `require()`, `process`, and `fetch` are not available.",
+    "```js",
+    'exampleTool("exampleArg")',
+    "```",
+    "",
+    "Tool calls are async internally but you do not need to await a call when it",
+    "is the last expression in the block. For multi-step code you can still use",
+    "`await` and `const`, e.g. `const w = await exampleTool(\"exampleArg\"); w.value`.",
+    "Use `state.key = value` for values that persist across blocks, and `return`",
+    "or the last expression to send a value back as the observation.",
+    "`import`, `require()`, `process`, and `fetch` are not available.",
     `- Available tools: ${tools.map((tool) => `\`${tool.jsName}\``).join(", ") || "(none)"}. Only these names are callable.`,
     "",
-    "## Functions",
+    "ONLY the globals declared below and the tools listed above are available.",
+    "There are no other objects, variables, functions, windows, or modules.",
+    "Do not assume any built-ins beyond plain JavaScript primitives.",
     "",
   ];
+
+  const declarations = options.declarations ?? [];
+  if (declarations.length) {
+    lines.push("## Declarations", "", "```ts", ...declarations, "```", "");
+
+    const dataKey = firstDeclaredKey(declarations);
+    lines.push(
+      "## Data access",
+      "",
+      "Read declared globals directly in JavaScript, e.g.",
+      "```js",
+      dataKey ? `data.${dataKey}` : "data.<key>",
+      "```",
+      "",
+      "Workspace data is read-only and addressed by path, e.g.",
+      "```js",
+      "workspace.<path>",
+      "```",
+      "",
+    );
+  }
+
+  lines.push("## Functions", "");
 
   for (const tool of tools) {
     lines.push(renderToolDoc(tool));
@@ -38,25 +78,61 @@ export function renderToolDocs(tools: BoundTool[]): string {
   return lines.join("\n").trimEnd();
 }
 
+function firstDeclaredKey(declarations: string[]): string | undefined {
+  for (const declaration of declarations) {
+    const match = declaration.match(
+      /declare\s+const\s+data\s*:\s*\{([^}]*)\}/,
+    );
+    if (!match) continue;
+    const key = match[1]!.trim().match(/^([A-Za-z_$][\w$]*)/);
+    if (key) return key[1];
+  }
+  return undefined;
+}
+
 function renderToolDoc(bound: BoundTool): string {
   const tool = bound.tool;
-  const returns = tool.returns
-    ? renderType(toJsonSchema(tool.returns))
-    : "unknown";
-  const signature = `${bound.jsName}(${renderParams(tool.parameters)}): Promise<${returns}>`;
-  const alias =
-    bound.jsName === tool.name
-      ? ""
-      : `\n// tool name: ${JSON.stringify(tool.name)}`;
-  const example = tool.examples?.[0] ? `\nExample: ${tool.examples[0]}` : "";
-  return `### ${signature}\n${tool.description}${alias}${example}`;
+  const returns = tool.returns ? renderType(toJsonSchema(tool.returns)) : "any";
+  const signature = `declare function ${bound.jsName}(${renderParams(tool.parameters)}): ${returns};`;
+
+  const jsdoc: string[] = ["/**"];
+  if (tool.description) {
+    for (const line of tool.description.split("\n")) {
+      jsdoc.push(` * ${line}`);
+    }
+  }
+  const params = paramDescriptions(tool.parameters);
+  for (const [name, description] of params) {
+    jsdoc.push(` * @param ${name} - ${description}`);
+  }
+  if (tool.examples?.[0]) {
+    jsdoc.push(` * Example: ${tool.examples[0]}`);
+  }
+  if (jsdoc.length === 1) {
+    jsdoc.push(" * Tool with no additional documentation.");
+  }
+  jsdoc.push(" */");
+
+  return `${jsdoc.join("\n")}\n${signature}`;
+}
+
+function paramDescriptions(schema: TSchema | object): [string, string][] {
+  const json = toJsonSchema(schema) as JsonSchema;
+  const properties = json.properties;
+  if (!properties || typeof properties !== "object") return [];
+  const result: [string, string][] = [];
+  for (const [key, value] of Object.entries(properties)) {
+    const description = (value as JsonSchema).description;
+    if (description) result.push([key, description]);
+  }
+  return result;
 }
 
 function renderParams(schema: TSchema | object): string {
   const json = toJsonSchema(schema) as JsonSchema;
   const properties = json.properties;
   if (!properties || typeof properties !== "object") {
-    return "args";
+    return "args: any";
   }
 
   const entries = Object.entries(properties);
@@ -74,7 +150,7 @@ function renderParams(schema: TSchema | object): string {
 
 function renderType(schema: unknown): string {
   if (!schema || typeof schema !== "object") {
-    return "unknown";
+    return "any";
   }
 
   const json = schema as JsonSchema;
@@ -109,7 +185,7 @@ function renderType(schema: unknown): string {
     }
     default: {
       const params = json.properties ? renderParams(json) : "";
-      return params || "unknown";
+      return params || "any";
     }
   }
 }
