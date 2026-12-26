@@ -146,7 +146,16 @@ async function runCmd(args: string[]) {
 
     if (!opts["no-archive"]) {
       const label = asStr(opts["run-until"]) ?? "complete";
-      await runner.checkpoint(label);
+      const checkpointName = await runner.checkpoint(label);
+      const checkpointPath = join(ARCHIVE_DIR, `${checkpointName}.db`);
+      const parts = [
+        "bun run integration run",
+        `--fixture ${fixture}`,
+        `--resume ${checkpointPath}`,
+      ];
+      const testArg = asStr(opts.test);
+      if (testArg) parts.push(`--test ${testArg}`);
+      logger.info(`Resume with: ${parts.join(" ")}`);
     }
 
     logger.info(`Completed tasks: ${meta.completedTasks.join(", ") || "(none)"}`);
