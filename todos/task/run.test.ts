@@ -52,7 +52,12 @@ function currentTaskId() {
   return task.id;
 }
 
-type Mode = "happy" | "replan" | "check-fail" | "block-task";
+type Mode =
+  | "happy"
+  | "replan"
+  | "check-fail"
+  | "block-task"
+  | "bad-workspace";
 
 class ScriptedClient implements ChatClient {
   workerCalls = 0;
@@ -82,8 +87,21 @@ class ScriptedClient implements ChatClient {
 
     // Worker call (CodeAct) — detect by worker prompt pattern
     if (body.includes("Report your structured result")) {
+      if (
+        this.mode === "bad-workspace" &&
+        body.includes("PRIOR ERROR: Setup error")
+      ) {
+        return response(
+          '```js\nawait reportFailure("Workspace path is unavailable.");\n```',
+        );
+      }
       const index = this.workerCalls++;
-      if (index === 0 && this.mode !== "happy" && this.mode !== "check-fail") {
+      if (
+        index === 0 &&
+        this.mode !== "happy" &&
+        this.mode !== "check-fail" &&
+        this.mode !== "bad-workspace"
+      ) {
         return response(
           '```js\nawait reportFailure("This subtask does not match the source.");\n```',
         );
@@ -138,6 +156,10 @@ class ScriptedClient implements ChatClient {
       }
 
       if (!hasToolResult) {
+        const badWorkspace =
+          this.mode === "bad-workspace"
+            ? { workspace: "tasks.missing.output" }
+            : {};
         return response("", [
           call("Create subtask", {
             title: "First",
@@ -146,6 +168,7 @@ class ScriptedClient implements ChatClient {
             input: { source: "index.html" },
             reportSchema: subtaskSchema,
             dataTemplate: "Source file: index.html",
+            ...badWorkspace,
           }),
         ]);
       }
@@ -250,6 +273,24 @@ describe("doTask", () => {
     expect(output.blockedReason).toContain("no usable content");
     expect(getTask(output.taskId)?.status).toBe("blocked");
     expect(output.data).toEqual({ source: "index.html", _stepLabel: "test" });
+  });
+
+  test("bad workspace data access is fed back and replanned, not a hard stop", async () => {
+    const workspace = new WorkspaceStore({ source: "index.html" });
+    const output = await doTask(
+      config(new ScriptedClient("bad-workspace"), [passingTaskCheck], {
+        workspace,
+      }),
+    );
+
+    expect(output.blocked).toBe(false);
+    expect(output.checksSucceeded).toBe(true);
+    expect(getTask(output.taskId)?.status).toBe("done");
+
+    const subtasks = listSubtasks(output.taskId);
+    expect(subtasks.length).toBeGreaterThanOrEqual(2);
+    expect(subtasks[0]?.error).toContain("Workspace path is unavailable");
+    expect(subtasks.at(-1)?.status).toBe("done");
   });
 
   test("task runner applies generic defaults", async () => {

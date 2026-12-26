@@ -67,6 +67,8 @@ export type TaskConfig = {
   maxReplans?: number;
   replanEvery?: number;
   inputMaxChars?: number;
+  /** Number of times a worker retries after a recoverable error before failing. */
+  maxWorkerRetries?: number;
 };
 
 export type ResolvedTaskConfig = TaskConfig & {
@@ -79,6 +81,7 @@ export type ResolvedTaskConfig = TaskConfig & {
   maxReplans: number;
   replanEvery: number;
   inputMaxChars: number;
+  maxWorkerRetries: number;
   taskLabel: string;
 };
 
@@ -100,6 +103,7 @@ export function resolveTaskConfig(config: TaskConfig): ResolvedTaskConfig {
     maxReplans: config.maxReplans ?? 6,
     replanEvery: config.replanEvery ?? 6,
     inputMaxChars: config.inputMaxChars ?? 20_000,
+    maxWorkerRetries: config.maxWorkerRetries ?? 2,
     taskLabel: config.taskLabel ?? config.projectId ?? "task",
   };
 }

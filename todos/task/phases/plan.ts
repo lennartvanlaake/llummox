@@ -1,5 +1,8 @@
 import { createReActAgent } from "../../../shared/agent/core/agent";
-import { structured } from "../../../shared/agent/core/structured";
+import {
+  structuredResult,
+  StructuredOutputError,
+} from "../../../shared/agent/core/structured";
 import { stringEnum, Type } from "../../../shared/agent/core/tool";
 import { SubtaskStatus, TaskStatus } from "../../constants";
 import {
@@ -176,23 +179,32 @@ Report only severe problems.`;
 
   let review: PlanReview;
   try {
-    review = await structured<PlanReview>({
+    const result = await structuredResult<PlanReview>({
       client: config.client,
       schema: PlanReviewSchema,
       system: "Return only JSON.",
       prompt,
-      retries: 1,
+      retries: 2,
       temperature: 0.1,
     });
+    review = result.data;
   } catch (error) {
+    const detail =
+      error instanceof StructuredOutputError && error.raw
+        ? `${error.message}\nInvalid output was:\n${error.raw}`
+        : error instanceof Error
+          ? error.message
+          : String(error);
     review = {
       ok: false,
       issues: [
         {
           subtaskId: "",
           severity: "error",
-          problem: `Plan review failed: ${error instanceof Error ? error.message : String(error)}`,
-          fix: "Retry planning with a smaller, simpler plan.",
+          problem: `Plan review output error: ${detail}`,
+          fix:
+            "Review output must be valid JSON matching the schema. " +
+            "Keep the plan small and correct, and return only JSON.",
         },
       ],
       missingData: [],
@@ -281,7 +293,7 @@ Update, delete, cancel, or create proposed subtasks. Do not do the work.`,
     reviewLoops++
   }
 
-  if (reviewLoops === maxReviewLoops) {
+  if (!review.ok) {
     markTaskBlocked(
       task.id,
       `Plan validation failed: ${review.issues
@@ -328,11 +340,12 @@ Only call blockTask if the whole task is impossible.`,
   if (current.status === TaskStatus.blocked) return false;
 
   let review = await validatePlan(task, config, { requireProposed: false });
-  if (!review.ok) {
+  let reviewLoops = 0;
+  while (!review.ok && reviewLoops < maxReviewLoops) {
     const repaired = await runDecomposer(
       task,
       config,
-      `Your replan failed validation. Fix the proposed subtasks.
+      `Your replan failed validation. Fix the proposed subtasks and retry.
 TASK GOAL: ${task.prompt}
 ISSUES:
 ${json(review.issues, 12000)}
@@ -343,6 +356,7 @@ Cancel failed/blocked subtasks, create replacements, or call blockTask if the wh
     );
     if (repaired.status === TaskStatus.blocked) return false;
     review = await validatePlan(task, config, { requireProposed: false });
+    reviewLoops++;
   }
 
   if (!review.ok) {

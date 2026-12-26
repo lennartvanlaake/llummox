@@ -63,8 +63,7 @@ Produce a layout, structure and page inventory suitable for the result schema.`,
       },
       targetResearch: {
         preset: createTargetResearchTask(state.targetDir),
-        prompt: `Research the structure of the starter template at ${state.targetDir}. The input contains the analysis of the site we are migrating towards this template. Return observations and a plan.`,
-        preflight: targetResearchPreflight,
+        prompt: `Read the docs of the starter template at ${state.targetDir}. The goal is to find out how to copy the content of the website researched in the previous step into this template.`,
       },
       build: {
         preset: buildTask,
