@@ -37,5 +37,6 @@ out
 report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 website-convert/integration/**/original/
 website-convert/integration/**/target/
+website-convert/integration/fixtures/*/target/
 website-convert/integration/test-archive/
 website-convert/integration/test-archive/logs/
