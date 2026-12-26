@@ -20,15 +20,15 @@ export type SubtasksRow = {
   description: string;
   schema: string | null;
   kind: string | null;
-  input: unknown;
+  /** JS object literal string with literals and ${workspace...} references. */
+  input: string | null;
+  /** TS declaration string, e.g. `declare const data: { city: string }`. */
+  inputSchema: string | null;
   output: unknown;
   attempts: number;
   error: string | null;
   createdAt: number;
   order: number;
-  workspace?: string | string[] | null;
-  /** Template rendered at worker runtime; `${workspace.path}` inserts live workspace data. */
-  dataTemplate?: string | null;
 };
 
 export type TaskEventRow = {
@@ -71,16 +71,13 @@ export type NewSubtask = {
   description: string;
   schema?: string | null;
   kind?: string | null;
-  input?: unknown;
+  input?: string | null;
+  inputSchema?: string | null;
   output?: unknown;
   status?: string;
   attempts?: number;
   error?: string | null;
   order?: number;
-  /** Workspace path(s) for scoped data access. */
-  workspace?: string | string[] | null;
-  /** Template rendered at worker runtime; `${workspace.path}` inserts live workspace data. */
-  dataTemplate?: string | null;
 };
 
 export type SubtaskUpdate = Partial<
@@ -92,12 +89,11 @@ export type SubtaskUpdate = Partial<
     | "schema"
     | "kind"
     | "input"
+    | "inputSchema"
     | "output"
     | "attempts"
     | "error"
     | "order"
-    | "workspace"
-    | "dataTemplate"
   >
 >;
 

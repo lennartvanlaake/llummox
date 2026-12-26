@@ -26,7 +26,7 @@ export function createResearchTask(originDir: string): TaskPreset {
       systemPromptAppend: `For page-analysis subtasks, use a report schema like:
 type Schema = { url: string, title: string, description: string, navigation: string[] }
 For structure-analysis subtasks, report layouts, structures or page groups as structured JSON.
-Never pass the whole directory tree into a subtask input; pass only the file paths or data it needs.`,
+Never pass the whole directory tree into a subtask input; put only the file paths or data it needs into the input object literal string and match them with inputSchema.`,
     },
     merger: {
       systemPromptAppend:
@@ -51,7 +51,7 @@ export function createTargetResearchTask(targetDir: string): TaskPreset {
       systemPromptAppend: `This directory is a template for an 11ty + Sveltia site. Read only its documentation and configuration files (README, 11ty config, collection/layout files, CMS config) to learn the target format. Report what each file says about how content, layouts, collections and the CMS are structured. Do NOT compare against the source site or plan a migration yourself; just read the docs and report their contents factually.`,
     },
     decomposer: {
-      systemPromptAppend: `Create small read-only subtasks that each inspect a specific doc or config file (README, 11ty config, collection/layout files, CMS config). Pass only the exact file paths each subtask needs; never pass the whole directory tree. Do not create subtasks that plan a migration. For each subtask set dataTemplate to a short labelled description of its data view, interpolating any live values with \${workspace.path}, e.g. "Target config files: \${workspace.tasks.targetResearch.output.files}".`,
+      systemPromptAppend: `Create small read-only subtasks that each inspect a specific doc or config file (README, 11ty config, collection/layout files, CMS config). Pass only the exact file paths each subtask needs via the input object literal string; never pass the whole directory tree. Do not create subtasks that plan a migration. Set inputSchema to a TS declaration matching the input keys, e.g. 'declare const data: { files: string[] }'. Reference live workspace values as \${workspace.tasks.targetResearch.output.files}.`,
     },
     merger: {
       systemPromptAppend:

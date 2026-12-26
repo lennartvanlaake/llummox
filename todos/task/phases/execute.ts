@@ -4,12 +4,19 @@ import { getSubtask, updateSubtask } from "../../crud";
 import { renderTodoWorkerTools } from "../../tools";
 import type { ResolvedTaskConfig } from "../config";
 import type { SubtasksRow, TasksRow } from "../../types";
-import { json, errorText, renderDataTemplate } from "../utils";
+import {
+  errorText,
+  resolveInput,
+  validateInputKeys,
+} from "../utils";
 import { runSubtaskChecks } from "./checks";
 
 const workerSystemPrompt = `You are a worker. Execute exactly one subtask and report structured JSON.
-Use only the provided input and task context. Do not do work outside your subtask.
+Use only the provided data and task context. Do not do work outside your subtask.
 If the subtask cannot be completed, report the blocking issue.
+
+Your input data is available as the JavaScript global \`data\`. Access it in code, e.g. \`data.city\`.
+Report your result as an object matching the RESULT TYPE below.
 
 You MUST write JavaScript code blocks to call one of the available tools.
 Never respond with plain text alone — always include a JS code block that
@@ -19,17 +26,13 @@ function createWorker(
   taskId: string,
   subtask: SubtasksRow,
   config: ResolvedTaskConfig,
-  workspaceView?: object,
-  workspaceScope?: string,
+  data: Record<string, unknown>,
+  typeInfo: string,
 ) {
   const workerTools = renderTodoWorkerTools(
     subtask.id,
     subtask.schema ?? undefined,
   );
-
-  const scopeInfo = workspaceScope
-    ? `\n\nWORKSPACE: scoped to "${workspaceScope}". Read data via \`workspace.{key}\`. Read-only.`
-    : "";
 
   return createCodeActAgent({
     client: config.client,
@@ -39,17 +42,28 @@ function createWorker(
       workerTools.reportFailure,
       ...(config.worker.tools ?? []),
     ],
-    systemPrompt: `${workerSystemPrompt}${scopeInfo} ${config.worker.systemPromptAppend ?? ""}`,
+    systemPrompt: `${workerSystemPrompt}\n\n${typeInfo}\n${config.worker.systemPromptAppend ?? ""}`,
     maxSteps: config.worker.maxSteps ?? 14,
     temperature: config.worker.temperature,
     maxTokens: config.worker.maxTokens,
-    workspace: workspaceView,
+    globals: { data },
     reportResult: workerTools.workerResultTool,
     reportFailure: workerTools.reportFailure,
     hooks: config.workerMiddlewares
       ? { middleware: config.workerMiddlewares }
       : undefined,
   });
+}
+
+function renderTypeInfo(subtask: SubtasksRow) {
+  const blocks: string[] = [];
+  if (subtask.inputSchema) {
+    blocks.push(`INPUT DATA TYPE:\n${subtask.inputSchema}`);
+  }
+  if (subtask.schema) {
+    blocks.push(`RESULT TYPE:\n${subtask.schema}`);
+  }
+  return blocks.join("\n\n");
 }
 
 export async function executeSubtask(
@@ -120,33 +134,15 @@ async function runWorkerAttempt(
   attempt: number,
   priorError: string | undefined,
 ): Promise<AttemptResult> {
-  // Workspace scope and template setup errors are recoverable: feed them
-  // back to the worker as a PRIOR ERROR instead of stopping the task.
-  let workspaceView: object | undefined;
-  let workspaceScope: string | undefined;
+  // Input resolution errors are recoverable: feed them back to the worker as
+  // a PRIOR ERROR instead of stopping the task.
+  let data: Record<string, unknown> = {};
   let setupError: string | undefined;
-  let dataView = "(unavailable)";
   try {
-    if (subtask.workspace && config.workspace) {
-      workspaceScope = Array.isArray(subtask.workspace)
-        ? subtask.workspace.join(", ")
-        : subtask.workspace;
-      workspaceView = config.workspace.createScope(subtask.workspace);
-    }
-
-    if (!subtask.dataTemplate) {
-      throw new Error(
-        `Subtask ${subtask.id} has no dataTemplate. The decomposer must supply one.`,
-      );
-    }
-
-    dataView = renderDataTemplate(
-      subtask.dataTemplate,
-      config.workspace,
-      subtask.workspace,
-    );
+    data = resolveInput(subtask.input, config.workspace);
+    validateInputKeys(data, subtask.inputSchema);
   } catch (error) {
-    setupError = `Setup error: ${errorText(error)}`;
+    setupError = `Input setup error: ${errorText(error)}`;
   }
 
   const feedback = [priorError, setupError].filter(Boolean).join("\n");
@@ -155,8 +151,6 @@ async function runWorkerAttempt(
 SUBTASK: ${subtask.title}
 DESCRIPTION: ${subtask.description}
 KIND: ${subtask.kind ?? "none"}
-INPUT: ${json(subtask.input)}
-TASK DATA VIEW: ${dataView}
 ATTEMPT: ${subtask.attempts + attempt + 1}
 ${feedback ? `PRIOR ERROR: ${feedback}\nFix this error before reporting a result. If you cannot fix it, report a blocking issue.` : ""}
 
@@ -168,8 +162,8 @@ Report your structured result with the result tool. If the subtask is wrong or i
       task.id,
       subtask,
       config,
-      workspaceView,
-      workspaceScope,
+      data,
+      renderTypeInfo(subtask),
     );
   } catch (error) {
     return { kind: "retry", error: `Failed to create worker: ${errorText(error)}` };

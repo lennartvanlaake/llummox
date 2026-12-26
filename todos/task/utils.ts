@@ -23,46 +23,95 @@ export function json(value: unknown, max = 8000) {
   return truncate(JSON.stringify(value ?? null, null, 2), max);
 }
 
+const REF_RE = /\$\{workspace\.([^}]+)\}/g;
+const SENTINEL_PREFIX = "__llummox_ref_";
+
 /**
- * Render a subtask's data template at worker runtime. Each `${workspace.path}`
- * placeholder is replaced with the JSON value at that path in the workspace.
- * Paths must fall within the subtask's declared workspace scope.
+ * Extract declared top-level keys from a TS declaration string such as
+ * `declare const data: { city: string; count: number }`.
  */
-export function renderDataTemplate(
-  template: string,
+export function declaredInputKeys(declaration: string | null): string[] {
+  if (!declaration) return [];
+  const match = declaration.match(/(?:declare\s+const\s+\w+\s*[:=]|\btype\s+\w+\s*=)\s*\{([\s\S]*)\}/);
+  if (!match) return [];
+  const body = match[1]!;
+  const keys: string[] = [];
+  for (const part of body.split(/[;\n]/)) {
+    const key = part.trim().match(/^([A-Za-z_$][\w$]*)\??\s*:/);
+    if (key) keys.push(key[1]!);
+  }
+  return keys;
+}
+
+/**
+ * Parse a subtask's input object literal (JSON syntax) and resolve every
+ * `${workspace...}` reference against the live workspace. Values are literal
+ * JSON or workspace references — no JS evaluation.
+ */
+export function resolveInput(
+  source: string | null,
   workspace: WorkspaceStore | undefined,
-  scope: string | string[] | null | undefined,
-  max = 8000,
-): string {
+): Record<string, unknown> {
+  if (!source || !source.trim()) return {};
+  const refs: string[] = [];
+  const jsonSource = source.replace(REF_RE, (_match, rawPath: string) => {
+    const token = `${SENTINEL_PREFIX}${refs.length}__`;
+    refs.push(rawPath.trim());
+    return token;
+  });
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonSource);
+  } catch (error) {
+    throw new Error(`Invalid input object: ${errorText(error)}`);
+  }
+  if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Input must be an object literal.");
+  }
+
   const root = workspace?.getRoot();
-  return truncate(
-    template.replace(/\$\{workspace\.([^}]+)\}/g, (match, rawPath: string) => {
-      const path = rawPath.trim();
-      const scopes = Array.isArray(scope) ? scope : scope ? [scope] : [];
-      const allowed =
-        scopes.length === 0 ||
-        scopes.some(
-          (s) =>
-            s === "." ||
-            path === s ||
-            path.startsWith(`${s}.`) ||
-            path.startsWith(`${s}[`),
-        );
-      if (!allowed) {
-        return `${match} [path not in subtask workspace scope]`;
-      }
-      if (!root) {
-        return `${match} [workspace unavailable]`;
-      }
-      try {
-        const { target } = resolvePath(root, path);
-        return JSON.stringify(target ?? null, null, 2);
-      } catch (error) {
-        return `${match} [${errorText(error)}]`;
-      }
-    }),
-    max,
-  );
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof value === "string" && value.startsWith(SENTINEL_PREFIX)) {
+      const index = Number(value.slice(SENTINEL_PREFIX.length, -2));
+      const path = refs[index]!;
+      if (!root) throw new Error(`Workspace unavailable for reference "${path}".`);
+      const { target } = resolvePath(root, path);
+      result[key] = structuredClone(target ?? null);
+    } else {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/** Extract top-level keys from an input literal without resolving references. */
+export function parseInputKeys(source: string): string[] {
+  if (!source.trim()) return [];
+  const jsonSource = source.replace(REF_RE, () => "ref");
+  const parsed = JSON.parse(jsonSource);
+  if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Input must be an object literal.");
+  }
+  return Object.keys(parsed as Record<string, unknown>);
+}
+
+/** Validate that input keys match the declared type keys (when both present). */
+export function validateInputKeys(
+  input: Record<string, unknown>,
+  declaration: string | null,
+): void {
+  const declared = declaredInputKeys(declaration);
+  if (declared.length === 0) return;
+  const actual = Object.keys(input);
+  const missing = declared.filter((key) => !actual.includes(key));
+  const extra = actual.filter((key) => !declared.includes(key));
+  if (missing.length || extra.length) {
+    throw new Error(
+      `Input keys do not match declaration. Missing: [${missing.join(", ")}]. Extra: [${extra.join(", ")}].`,
+    );
+  }
 }
 
 export function subtaskSummary(subtask: SubtasksRow) {
@@ -74,6 +123,7 @@ export function subtaskSummary(subtask: SubtasksRow) {
     description: subtask.description,
     kind: subtask.kind,
     input: subtask.input,
+    inputSchema: subtask.inputSchema,
     output: subtask.output,
     error: subtask.error,
     attempts: subtask.attempts,

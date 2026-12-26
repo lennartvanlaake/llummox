@@ -231,6 +231,9 @@ export async function codeActLoop(
   if (options.workspace) {
     bindings.direct.workspace = options.workspace;
   }
+  for (const [name, value] of Object.entries(options.globals ?? {})) {
+    bindings.direct[name] = value;
+  }
   const blockStop = () => {
     bindings.runtime.stopped = true;
   };

@@ -31,14 +31,6 @@ function response(
   };
 }
 
-function call(name: string, args: unknown) {
-  return {
-    id: `${name}-${Math.random()}`,
-    type: "function" as const,
-    function: { name, arguments: JSON.stringify(args) },
-  };
-}
-
 function text(messages: ChatMessage[]) {
   return messages
     .map((message) => ("content" in message ? message.content : ""))
@@ -85,14 +77,14 @@ class ScriptedClient implements ChatClient {
       return response(JSON.stringify({ summary: "merged" }));
     }
 
-    // Worker call (CodeAct) — detect by worker prompt pattern
-    if (body.includes("Report your structured result")) {
+    // Worker call (CodeAct) — detect by the worker-only system prompt marker
+    if (body.includes("Your input data is available as the JavaScript global")) {
       if (
         this.mode === "bad-workspace" &&
-        body.includes("PRIOR ERROR: Setup error")
+        body.includes("PRIOR ERROR: Input setup error")
       ) {
         return response(
-          '```js\nawait reportFailure("Workspace path is unavailable.");\n```',
+          '```js\nreportFailure("Workspace path is unavailable.");\n```',
         );
       }
       const index = this.workerCalls++;
@@ -103,22 +95,17 @@ class ScriptedClient implements ChatClient {
         this.mode !== "bad-workspace"
       ) {
         return response(
-          '```js\nawait reportFailure("This subtask does not match the source.");\n```',
+          '```js\nreportFailure("This subtask does not match the source.");\n```',
         );
       }
       if (index === 0 && this.mode === "check-fail") {
-        return response(
-          '```js\nawait reportResult({ summary: "bad" });\n```',
-        );
+        return response('```js\nreportResult({ summary: "bad" });\n```');
       }
-      return response(
-        '```js\nawait reportResult({ summary: "good" });\n```',
-      );
+      return response('```js\nreportResult({ summary: "good" });\n```');
     }
 
-    // Decomposer call (ReAct) — detect by tools or prompt pattern
+    // Decomposer call (CodeAct) — detect by decomposer prompt patterns
     if (
-      toolNames.includes("Create subtask") ||
       body.includes("Create an ordered plan") ||
       body.includes("Replan this task") ||
       body.includes("Your plan failed") ||
@@ -126,54 +113,36 @@ class ScriptedClient implements ChatClient {
     ) {
       this.decomposerCalls++;
       const replan = body.includes("Replan this task");
-      const hasToolResult = messages.some((message) => message.role === "tool");
+      const hasObservation = messages.some(
+        (message) => message.role === "user" && message.content.includes("<observation>"),
+      );
 
-      if (replan && !hasToolResult) {
+      if (hasObservation) return response("```js\nfinishPlanning();\n```");
+
+      const js = (value: unknown) => JSON.stringify(value);
+      const block = (code: string) => response(`\`\`\`js\n${code}\n\`\`\``);
+      if (replan) {
         if (this.mode === "block-task") {
-          return response("", [
-            call("Block task", { reason: "The source has no usable content." }),
-          ]);
+          return block(
+            `blockTask({ reason: ${js("The source has no usable content.")} });`,
+          );
         }
         const failed = listSubtasks(currentTaskId()).find(
           (subtask) =>
             subtask.status === "failed" || subtask.status === "blocked",
         );
         if (!failed) throw new Error("Expected a failed subtask");
-        return response("", [
-          call("Cancel subtask", {
-            subtaskId: failed.id,
-            reason: "Incorrect subtask; replacing it.",
-          }),
-          call("Create subtask", {
-            title: "Replacement",
-            description: "Do the work correctly.",
-            kind: "page",
-            input: { source: "index.html" },
-            reportSchema: subtaskSchema,
-            dataTemplate: "Source file: index.html",
-          }),
-        ]);
+        return block(`cancelSubtask({ subtaskId: ${js(failed.id)}, reason: ${js("Incorrect subtask; replacing it.")} });
+createSubtask({ title: ${js("Replacement")}, description: ${js("Do the work correctly.")}, kind: ${js("page")}, input: ${js('{ "source": "index.html" }')}, inputSchema: ${js("declare const data: { source: string }")}, reportSchema: ${js(subtaskSchema)} });
+finishPlanning();`);
       }
 
-      if (!hasToolResult) {
-        const badWorkspace =
-          this.mode === "bad-workspace"
-            ? { workspace: "tasks.missing.output" }
-            : {};
-        return response("", [
-          call("Create subtask", {
-            title: "First",
-            description: "Do the first unit of work.",
-            kind: "page",
-            input: { source: "index.html" },
-            reportSchema: subtaskSchema,
-            dataTemplate: "Source file: index.html",
-            ...badWorkspace,
-          }),
-        ]);
-      }
-
-      return response(".");
+      const input =
+        this.mode === "bad-workspace"
+          ? '{ "source": "${workspace.tasks.missing.output}" }'
+          : '{ "source": "index.html" }';
+      return block(`createSubtask({ title: ${js("First")}, description: ${js("Do the first unit of work.")}, kind: ${js("page")}, input: ${js(input)}, inputSchema: ${js("declare const data: { source: string }")}, reportSchema: ${js(subtaskSchema)} });
+finishPlanning();`);
     }
 
     return response(".");

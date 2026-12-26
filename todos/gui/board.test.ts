@@ -26,6 +26,7 @@ function subtask(
     schema: null,
     kind: null,
     input: null,
+    inputSchema: null,
     output: null,
     attempts: 0,
     error: null,

@@ -1,4 +1,4 @@
-import { createReActAgent } from "../../../shared/agent/core/agent";
+import { createCodeActAgent } from "../../../shared/agent/codeact/agent";
 import {
   structuredResult,
   StructuredOutputError,
@@ -17,7 +17,13 @@ import {
 import { renderDecomposerTools } from "../../tools";
 import type { ResolvedTaskConfig } from "../config";
 import type { SubtasksRow, TasksRow } from "../../types";
-import { json, subtaskSummary, subtasksPrompt } from "../utils";
+import {
+  json,
+  subtaskSummary,
+  subtasksPrompt,
+  declaredInputKeys,
+  parseInputKeys,
+} from "../utils";
 
 type PlanIssue = {
   subtaskId: string;
@@ -50,8 +56,9 @@ const PlanReviewSchema = Type.Object({
 const maxReviewLoops = 5;
 
 const decomposerSystemPrompt = `You are a decomposer. Split one task into small, ordered subtasks.
-Your chat output is irrelevant (answer "."), excusively use the provided tools (createSubtask) to create subtasks. Do not do the work yourself.
-Every subtask needs a concrete description, a small input JSON object, a kind, and a TS result schema.`;
+Write JavaScript code blocks that call the provided tools (createSubtask, updateProposedSubtask, etc.) to build the plan. Do not do the work yourself.
+The full workspace is available as the JavaScript global \`workspace\`. Explore it in code to find data paths for subtask inputs.
+Every subtask needs a concrete description, kind, input object literal string, matching TS input declaration, and TS result schema.`;
 
 function mechanicalIssues(
   taskId: string,
@@ -114,24 +121,43 @@ function mechanicalIssues(
       });
     }
 
-    if (
-      subtask.input == null ||
-      typeof subtask.input !== "object" ||
-      Array.isArray(subtask.input)
-    ) {
+    if (typeof subtask.input !== "string" && subtask.input != null) {
       issues.push({
         subtaskId: subtask.id,
         severity: "error",
-        problem: "Subtask input must be a JSON object.",
-        fix: "Provide the smallest object the worker needs; use {} if none.",
+        problem: "Subtask input must be a JS object literal string.",
+        fix: "Provide a JSON-syntax object literal string; use '{}' if none.",
       });
-    } else if (JSON.stringify(subtask.input).length > maxInput) {
+    } else if (subtask.input && subtask.input.length > maxInput) {
       issues.push({
         subtaskId: subtask.id,
         severity: "error",
         problem: `Subtask input exceeds ${maxInput} characters.`,
         fix: "Pass only the fields this subtask needs.",
       });
+    }
+
+    if (subtask.input) {
+      try {
+        const input = parseInputKeys(subtask.input);
+        const declared = declaredInputKeys(subtask.inputSchema);
+        if (declared.length) {
+          const missing = declared.filter((key) => !input.includes(key));
+          const extra = input.filter((key) => !declared.includes(key));
+          if (missing.length || extra.length) {
+            throw new Error(
+              `Missing: [${missing.join(", ")}]. Extra: [${extra.join(", ")}].`,
+            );
+          }
+        }
+      } catch (error) {
+        issues.push({
+          subtaskId: subtask.id,
+          severity: "error",
+          problem: `Subtask input is invalid or keys do not match inputSchema: ${error instanceof Error ? error.message : String(error)}`,
+          fix: "Use JSON-syntax object literal and matching TS declaration keys.",
+        });
+      }
     }
   }
 
@@ -231,7 +257,7 @@ async function runDecomposer(
   prompt: string,
 ) {
   const tools = renderDecomposerTools(task.id, { kinds: config.kinds });
-  const agent = createReActAgent({
+  const agent = createCodeActAgent({
     client: config.client,
     cwd: config.decomposer?.cwd ?? config.cwd,
     tools: Object.values(tools),
@@ -239,6 +265,8 @@ async function runDecomposer(
     maxSteps: config.decomposer?.maxSteps ?? 12,
     temperature: config.decomposer?.temperature,
     maxTokens: config.decomposer?.maxTokens,
+    workspace: config.workspace?.getRoot(),
+    reportResult: tools.finishPlanningTool,
   });
 
   await agent.prompt(prompt);
@@ -256,17 +284,17 @@ MAX SUBTASKS: ${config.maxSubtasks ?? "reasonable"}
 Create an ordered plan with createSubtask.
 For every subtask:
 - description: one worker-sized job with acceptance criteria;
-- input: the smallest JSON object that worker needs, copied from task input;
 - kind: one allowed kind;
 - reportSchema: TS schema for the worker's structured result;
-- workspace: path to workspace data the worker needs, e.g. "tasks.research.output".
-  Omit if the worker doesn't need workspace access.
-- dataTemplate (required): the text shown to the worker as TASK DATA VIEW.
-  It is rendered at worker runtime: write \${workspace.path} to insert the live
-  workspace value as JSON. Label each value with a short explanation, e.g.
-  "Source pages (from research): \${workspace.tasks.research.output.pages}".
-  Only reference paths inside this subtask's workspace scope.
-Do not execute the work. Do not repeat one subtask's job in another.`;
+- input: a JS object literal string in JSON syntax containing only the data
+  the worker needs. Values are literals or workspace references such as
+  "\${workspace.tasks.research.output.pages}". Use '{}' if none.
+- inputSchema: a TS declaration string for the worker's data, e.g.
+  'declare const data: { pages: string[] }'. Its keys must match input.
+You have full read-only workspace access via the JS global \`workspace\`.
+Explore it in code before writing references. References resolve at worker
+runtime, so you may reference outputs of earlier subtasks that have not run yet.
+Call finishPlanning() when the plan is complete. Do not do the work yourself.`;
 }
 
 export async function planInitialTask(task: TasksRow, config: ResolvedTaskConfig) {
@@ -287,7 +315,8 @@ ${json(review.issues, 12000)}
 CURRENT SUBTASKS:
 ${subtasksPrompt(task.id)}
 
-Update, delete, cancel, or create proposed subtasks. Do not do the work.`,
+Update, delete, cancel, or create proposed subtasks with JS tool calls.
+Call finishPlanning() when done. Do not do the work.`,
     );
     review = await validatePlan(task, config, { requireProposed: true });
     reviewLoops++
@@ -333,8 +362,8 @@ If it can be fixed, cancel it and create a corrected subtask.` : "Revise the rem
 CURRENT SUBTASKS:
 ${subtasksPrompt(task.id)}
 
-Use the tools to revise pending work. Cancel failed/blocked subtasks that should not run.
-Only call blockTask if the whole task is impossible.`,
+Use JS tool calls to revise pending work. Cancel failed/blocked subtasks that should not run.
+Call finishPlanning() when done. Only call blockTask if the whole task is impossible.`,
   );
 
   if (current.status === TaskStatus.blocked) return false;
@@ -352,7 +381,8 @@ ${json(review.issues, 12000)}
 CURRENT SUBTASKS:
 ${subtasksPrompt(task.id)}
 
-Cancel failed/blocked subtasks, create replacements, or call blockTask if the whole task is impossible.`,
+Cancel failed/blocked subtasks, create replacements, or call blockTask if the whole task is impossible.
+Call finishPlanning() when done.`,
     );
     if (repaired.status === TaskStatus.blocked) return false;
     review = await validatePlan(task, config, { requireProposed: false });

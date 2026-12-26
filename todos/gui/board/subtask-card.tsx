@@ -38,7 +38,15 @@ export function SubtaskCard({ subtask }: { subtask: SubtasksRow }) {
           <>
             <h4>Input</h4>
             <pre>
-              <code>{pretty(subtask.input)}</code>
+              <code>{subtask.input}</code>
+            </pre>
+          </>
+        ) : null}
+        {subtask.inputSchema ? (
+          <>
+            <h4>Input type</h4>
+            <pre>
+              <code>{subtask.inputSchema}</code>
             </pre>
           </>
         ) : null}

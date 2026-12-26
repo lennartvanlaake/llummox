@@ -20,15 +20,11 @@ type TaskDbRow = Omit<TasksRow, "data" | "validation"> & {
   validation: string | null;
 };
 
-type SubtaskDbRow = Omit<
-  SubtasksRow,
-  "input" | "output" | "workspace" | "dataTemplate"
-> & {
-  input: string | null;
+type SubtaskDbRow = Omit<SubtasksRow, "output"> & {
   output: string | null;
-  workspace: string | null;
-  dataTemplate: string | null;
-  /** Legacy column kept for databases created before 002. */
+  /** Legacy columns kept for existing databases. */
+  workspace?: string | null;
+  dataTemplate?: string | null;
   result?: string | null;
 };
 
@@ -59,12 +55,11 @@ function parseSubtask(row: SubtaskDbRow): SubtasksRow {
   const output = row.output ?? row.result ?? null;
   return {
     ...row,
-    input: parseJson(row.input),
+    input: row.input,
+    inputSchema: row.inputSchema ?? null,
     output: parseJson(output),
     error: row.error ?? null,
     attempts: row.attempts ?? 0,
-    workspace: row.workspace ? (parseJson(row.workspace) as string | string[] | null) : null,
-    dataTemplate: row.dataTemplate,
   };
 }
 
@@ -184,13 +179,12 @@ export function createSubtask(values: NewSubtask) {
     description: values.description,
     schema: values.schema ?? null,
     kind: values.kind ?? null,
-    input: stringifyJson(values.input),
+    input: values.input ?? null,
+    inputSchema: values.inputSchema ?? null,
     output: stringifyJson(values.output),
     attempts: values.attempts ?? 0,
     error: values.error ?? null,
     order: values.order ?? next.order,
-    workspace: stringifyJson(values.workspace),
-    dataTemplate: values.dataTemplate ?? null,
   })!;
 
   return parseSubtask(row);
@@ -209,13 +203,12 @@ export function updateSubtask(id: string, input: SubtaskUpdate) {
     description: merged.description,
     schema: merged.schema ?? null,
     kind: merged.kind ?? null,
-    input: stringifyJson(merged.input),
+    input: merged.input ?? null,
+    inputSchema: merged.inputSchema ?? null,
     output: stringifyJson(merged.output),
     attempts: merged.attempts ?? 0,
     error: merged.error ?? null,
     order: merged.order,
-    workspace: stringifyJson(merged.workspace),
-    dataTemplate: merged.dataTemplate ?? null,
   })!;
 
   return parseSubtask(row);

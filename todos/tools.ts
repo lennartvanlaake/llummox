@@ -10,14 +10,15 @@ import {
 } from "../shared/agent/core/tool";
 import { logger } from "../shared/utils";
 
-const JsonObject = Type.Object(
-  {},
-  {
-    additionalProperties: true,
-    description:
-      "A JSON object containing only the data this subtask needs. Keep it small.",
-  },
-);
+const InputSource = Type.String({
+  description:
+    'JS object literal string with JSON syntax, e.g. \'{ "city": "${workspace.tasks.research.output.city}" }\'. Values are literals or ${workspace...} references. May be empty.',
+});
+
+const InputSchemaSource = Type.String({
+  description:
+    'TS declaration string for the worker data, e.g. \'declare const data: { city: string }\'. May be empty. Keys must match input.',
+});
 
 function subtaskView(subtask: SubtasksRow) {
   return {
@@ -28,6 +29,7 @@ function subtaskView(subtask: SubtasksRow) {
     order: subtask.order,
     kind: subtask.kind,
     input: subtask.input,
+    inputSchema: subtask.inputSchema,
     output: subtask.output,
     error: subtask.error,
   };
@@ -61,7 +63,8 @@ export function renderDecomposerTools(
           "Concrete instructions for one worker. Include acceptance criteria.",
       }),
       kind: kindSchema,
-      input: JsonObject,
+      input: InputSource,
+      inputSchema: InputSchemaSource,
       order: Type.Optional(Type.Integer()),
       reportSchema: Type.Optional(
         Type.String({
@@ -69,16 +72,6 @@ export function renderDecomposerTools(
             "TS schema for the worker result, e.g. `type Schema = { url: string }`.",
         }),
       ),
-      workspace: Type.Optional(
-        Type.Union([Type.String(), Type.Array(Type.String())], {
-          description:
-            "Workspace path for scoped data access, e.g. 'tasks.research.output' or [\"tasks.research.output\", \"tasks.targetResearch.output\"]. Use '.' for full read-only access. The worker's `workspace` global will be scoped to this path.",
-        }),
-      ),
-      dataTemplate: Type.String({
-        description:
-          "Text shown to the worker as TASK DATA VIEW. Interpolate live workspace values with ${workspace.path}, e.g. 'Source pages: ${workspace.tasks.research.output.pages}. Target file: ${workspace.tasks.targetResearch.output.files[0]}'. Paths must be in the subtask's workspace scope. Include a label for each value so the worker knows what it is.",
-      }),
     }),
     execute: async (params) => {
       try {
@@ -88,11 +81,10 @@ export function renderDecomposerTools(
           description: params.description,
           kind: params.kind,
           input: params.input,
+          inputSchema: params.inputSchema,
           order: params.order,
           schema: params.reportSchema ?? "",
           status: SubtaskStatus.proposed,
-          workspace: params.workspace,
-          dataTemplate: params.dataTemplate,
         });
         return toToolResult(
           `Created proposed subtask ${subtask.id} at order ${subtask.order}.`,
@@ -112,13 +104,10 @@ export function renderDecomposerTools(
       title: Type.Optional(Type.String()),
       description: Type.Optional(Type.String()),
       kind: Type.Optional(kindSchema),
-      input: Type.Optional(JsonObject),
+      input: Type.Optional(InputSource),
+      inputSchema: Type.Optional(InputSchemaSource),
       order: Type.Optional(Type.Integer()),
       reportSchema: Type.Optional(Type.String()),
-      workspace: Type.Optional(
-        Type.Union([Type.String(), Type.Array(Type.String())]),
-      ),
-      dataTemplate: Type.Optional(Type.String()),
     }),
     execute: async (params) => {
       try {
@@ -135,15 +124,12 @@ export function renderDecomposerTools(
             : {}),
           ...(params.kind !== undefined ? { kind: params.kind } : {}),
           ...(params.input !== undefined ? { input: params.input } : {}),
+          ...(params.inputSchema !== undefined
+            ? { inputSchema: params.inputSchema }
+            : {}),
           ...(params.order !== undefined ? { order: params.order } : {}),
           ...(params.reportSchema !== undefined
             ? { schema: params.reportSchema }
-            : {}),
-          ...(params.workspace !== undefined
-            ? { workspace: params.workspace }
-            : {}),
-          ...(params.dataTemplate !== undefined
-            ? { dataTemplate: params.dataTemplate }
             : {}),
         });
         return toToolResult("updated");
@@ -228,6 +214,14 @@ export function renderDecomposerTools(
     },
   });
 
+  const finishPlanningTool = defineTool({
+    name: "Finish planning",
+    description:
+      "Call when the plan is complete. Stops the decomposer. Pass any short summary.",
+    parameters: Type.Any(),
+    execute: async () => toToolResult("planning finished"),
+  });
+
   return {
     createSubtaskTool,
     updateSubtaskTool,
@@ -236,6 +230,7 @@ export function renderDecomposerTools(
     getSubtasksTool,
     getTaskData,
     blockTaskTool,
+    finishPlanningTool,
   };
 }
 

@@ -29,7 +29,8 @@ describe("decomposer tools", () => {
       title: "Inspect home",
       description: "Read index.html and report title and navigation.",
       kind: "page-analysis",
-      input: { path: "index.html" },
+      input: '{ "path": "index.html" }',
+      inputSchema: "declare const data: { path: string }",
       reportSchema: resultOnly,
     });
     expect(res.result.isError).toBe(false);
@@ -39,7 +40,8 @@ describe("decomposer tools", () => {
     expect(rows[0]).toMatchObject({
       status: "proposed",
       kind: "page-analysis",
-      input: { path: "index.html" },
+      input: '{ "path": "index.html" }',
+      inputSchema: "declare const data: { path: string }",
     });
   });
 

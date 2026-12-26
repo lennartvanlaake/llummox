@@ -5,11 +5,10 @@ SET status = :status,
     schema = :schema,
     kind = :kind,
     input = :input,
+    inputSchema = :inputSchema,
     output = :output,
     attempts = :attempts,
     error = :error,
-    "order" = :order,
-    workspace = :workspace,
-    dataTemplate = :dataTemplate
+    "order" = :order
 WHERE id = :id
 RETURNING *;
