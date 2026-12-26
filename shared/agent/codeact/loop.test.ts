@@ -143,6 +143,47 @@ describe("codeActLoop", () => {
     );
   });
 
+  test("returns the value of a trailing expression without an explicit return", async () => {
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion('```js\nadd({ a: 2, b: 3 });\n```'),
+        completion('```js\nawait stop({});\n```'),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [addTool, stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    }, stopOpts);
+
+    expect(userMessages(result.messages)[1]).toContain("return: 5");
+  });
+
+  test("auto-awaits a trailing tool call expression", async () => {
+    const result = await codeActLoop({
+      client: new FakeChatClient([
+        completion('```js\ngetObject({});\n```'),
+        completion('```js\nawait stop({});\n```'),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [
+        defineTool({
+          name: "get object",
+          jsName: "getObject",
+          description: "Return an object.",
+          parameters: Type.Object({}),
+          execute: () => ({ hello: "world" }),
+        }),
+        stopTool,
+      ],
+      maxSteps: 3,
+      cwd: "/tmp",
+    }, stopOpts);
+
+    expect(userMessages(result.messages)[1]).toContain(
+      "return: { hello: 'world' }",
+    );
+  });
+
   test("returns raw objects from tools", async () => {
     const objectTool = defineTool({
       name: "get object",

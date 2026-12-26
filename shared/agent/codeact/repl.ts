@@ -1,5 +1,6 @@
 import util from "node:util";
 import vm from "node:vm";
+import { Lang, parse } from "@ast-grep/napi";
 import type { CodeBlock, CodeExecutionResult } from "../core/types";
 import { StopRun } from "./bindings";
 import type { BindingSet } from "./bindings";
@@ -59,7 +60,7 @@ export function createRepl(
       let code: string;
       try {
         code = transpiler.transformSync(
-          `(async () => {\n${awaitDetachedAsyncIifes(block.code)}\n})()`,
+          `(async () => {\n${autoReturnLastExpression(awaitDetachedAsyncIifes(block.code))}\n})()`,
         );
       } catch (error) {
         return {
@@ -227,5 +228,44 @@ function awaitDetachedAsyncIifes(code: string): string {
   return code.replace(
     /(^|[\n;{]\s*)(\(\s*async\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)/gm,
     (_match, prefix: string, iife: string) => `${prefix}await ${iife}`,
+  );
+}
+
+/**
+ * Turn a trailing expression statement into an explicit `return` so the
+ * observation contains its value. Statements such as `const x = 1` and blocks
+ * with an existing `return` are left untouched.
+ */
+function autoReturnLastExpression(code: string): string {
+  let root;
+  try {
+    root = parse(Lang.JavaScript, code).root();
+  } catch {
+    return code;
+  }
+
+  const statements = root.children().filter((node) => {
+    const kind = node.kind();
+    return kind !== "comment" && kind !== "empty_statement";
+  });
+  const last = statements.at(-1);
+  if (!last || last.kind() !== "expression_statement") return code;
+
+  const expression = last.children().find(
+    (child) => child.kind() !== ";",
+  );
+  if (!expression) return code;
+
+  const range = expression.range();
+  const start = range.start.index;
+  const end = range.end.index;
+  const suffix = code.slice(end);
+  const needsSemicolon = !/^\s*;/.test(suffix);
+  return (
+    code.slice(0, start) +
+    "return " +
+    code.slice(start, end) +
+    (needsSemicolon ? ";" : "") +
+    suffix
   );
 }
