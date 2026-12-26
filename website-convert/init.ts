@@ -1,3 +1,4 @@
+import { normalize } from "node:path";
 import { readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { $ } from "bun";
@@ -10,7 +11,7 @@ const exec = util.promisify(child_process.exec);
 function getBaseProjectDir(project: string, base?: string) {
 
   const projectsDir = base ?? `${import.meta.dir}/projects`
-  return `${projectsDir}/${project}`;
+  return normalize(`${projectsDir}/${project}`);
 }
 function getBaseOriginDir(project: string, base?: string) {
   return `${getBaseProjectDir(project, base)}/original`;

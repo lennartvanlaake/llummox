@@ -80,7 +80,7 @@ export function renderObservation(results: CodeExecutionResult[]): string {
   return `<observation>\n${truncate(body, MAX_OBSERVATION_CHARS)}\n</observation>`;
 }
 
-function formatValue(value: unknown): string {
+export function formatValue(value: unknown): string {
   if (value === undefined) {
     return "undefined";
   }

@@ -43,7 +43,7 @@ function createWorker(
       ...(config.worker.tools ?? []),
     ],
     systemPrompt: `${workerSystemPrompt}\n${config.worker.systemPromptAppend ?? ""}`,
-    maxSteps: config.worker.maxSteps ?? 14,
+    maxSteps: config.worker.maxSteps ?? 30,
     temperature: config.worker.temperature,
     maxTokens: config.worker.maxTokens,
     globals: { data },

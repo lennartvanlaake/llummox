@@ -1,6 +1,5 @@
 import * as crud from "./crud";
 import { SubtaskStatus } from "./constants";
-import type { SubtasksRow } from "./types";
 
 import {
   defineTool,
@@ -19,21 +18,6 @@ const InputSchemaSource = Type.String({
   description:
     'TS declaration string for the worker data, e.g. \'declare const data: { city: string }\'. May be empty. Keys must match input.',
 });
-
-function subtaskView(subtask: SubtasksRow) {
-  return {
-    id: subtask.id,
-    title: subtask.title,
-    description: subtask.description,
-    status: subtask.status,
-    order: subtask.order,
-    kind: subtask.kind,
-    input: subtask.input,
-    inputSchema: subtask.inputSchema,
-    output: subtask.output,
-    error: subtask.error,
-  };
-}
 
 function assertTaskSubtask(taskId: string, subtaskId: string) {
   const subtask = crud.getSubtask(subtaskId);
@@ -181,23 +165,6 @@ export function renderDecomposerTools(
     },
   });
 
-  const getSubtasksTool = defineTool({
-    name: "Get subtasks",
-    description: "List all subtasks with status, input and result.",
-    parameters: Type.Null(),
-    execute: async () =>
-      toToolResult({
-        subtasks: crud.listSubtasks(taskId).map(subtaskView),
-      }),
-  });
-
-  const getTaskData = defineTool({
-    name: "Get task data",
-    description: "Read the current task data.",
-    parameters: Type.Null(),
-    execute: async () => toToolResult(crud.getTask(taskId)?.data ?? {}),
-  });
-
   const blockTaskTool = defineTool({
     name: "Block task",
     description:
@@ -227,8 +194,6 @@ export function renderDecomposerTools(
     updateSubtaskTool,
     deleteSubtaskTool,
     cancelSubtaskTool,
-    getSubtasksTool,
-    getTaskData,
     blockTaskTool,
     finishPlanningTool,
   };

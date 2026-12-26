@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setLogger } from "../../utils";
 import { defineTool, Type } from "../core/tool";
 import type { AnyTool, ChatMessage } from "../core/types";
 import { completion, FakeChatClient } from "../testHelpers";
@@ -96,6 +97,27 @@ describe("codeActLoop", () => {
     expect(userMessages(result.messages)[1]).toContain("boom");
   });
 
+  test("no-code replies are followed by an observation, never two trailing assistants", async () => {
+    const client = new FakeChatClient([
+      completion("finishPlanning(\"done\") — no code fence"),
+      completion("still no code fence"),
+    ]);
+
+    await expect(codeActLoop({
+      client,
+      messages: [{ role: "user", content: "go" }],
+      tools: [],
+      maxSteps: 2,
+      cwd: "/tmp",
+    })).rejects.toThrow("maxSteps");
+
+    expect(client.calls).toHaveLength(2);
+    for (const call of client.calls) {
+      expect(call.messages.at(-1)?.role).not.toBe("assistant");
+    }
+    expect(client.calls[1]?.messages.at(-1)?.role).toBe("user");
+  });
+
   test("throws after maxSteps", async () => {
     await expect(
       codeActLoop({
@@ -156,6 +178,59 @@ describe("codeActLoop", () => {
     }, stopOpts);
 
     expect(userMessages(result.messages)[1]).toContain("return: 5");
+  });
+
+  test("logs returned data values without executing errors", async () => {
+    const lines: string[] = [];
+    const capture = {
+      info: (msg: string) => lines.push(msg),
+      warn: () => {},
+      error: () => {},
+      debug: () => {},
+    };
+    setLogger(capture as unknown as Parameters<typeof setLogger>[0]);
+    await codeActLoop({
+      client: new FakeChatClient([
+        completion('```js\nconst v = { pages: ["a", "b"] }; v\n```'),
+        completion("```js\nawait stop({});\n```"),
+      ]),
+      messages: [{ role: "user", content: "go" }],
+      tools: [stopTool],
+      maxSteps: 3,
+      cwd: "/tmp",
+    }, stopOpts);
+    setLogger({ info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } as unknown as Parameters<typeof setLogger>[0]);
+
+    expect(lines.some((line) => line.includes("[data]"))).toBe(true);
+    expect(lines.some((line) => line.includes("pages"))).toBe(true);
+  });
+
+  test("warns on blocks with neither tool calls nor data access", async () => {
+    const warnings: string[] = [];
+    const client = new FakeChatClient([
+      completion("```js\nconst x = 1 + 1;\n```"),
+      completion("```js\nworkspace.preflight.research\n```"),
+      completion("```js\nadd({ a: 1, b: 2 });\n```"),
+      completion("```js\nawait stop({});\n```"),
+    ]);
+
+    await codeActLoop({
+      client,
+      messages: [{ role: "user", content: "go" }],
+      tools: [addTool, stopTool],
+      maxSteps: 4,
+      cwd: "/tmp",
+    }, {
+      ...stopOpts,
+      workspace: { preflight: { research: { tree: [] } } },
+      hooks: {
+        onCodeEnd: (r) => {
+          if (r.warnings) warnings.push(...r.warnings);
+        },
+      },
+    });
+
+    expect(warnings.filter((w) => w.includes("neither a tool call"))).toHaveLength(1);
   });
 
   test("auto-awaits a trailing tool call expression", async () => {
@@ -274,10 +349,24 @@ describe("codeActLoop", () => {
     expect(docs).toContain("data.city");
     expect(docs).toContain("workspace.<path>");
     expect(docs).toContain("ONLY the globals declared below and the tools listed above are available.");
+    expect(docs).toContain("neither Node.js nor browser/Window APIs");
     expect(docs).toContain(" * @param city - city name");
     expect(docs).toContain("declare function getWeather({ city: string }): any;");
     expect(docs).not.toContain("Promise<");
     expect(docs).toContain('exampleTool("exampleArg")');
+  });
+
+  test("tool docs render null-parameter tools as no-arg functions", () => {
+    const tool = defineTool({
+      name: "Get status",
+      description: "Read status.",
+      parameters: Type.Null(),
+      execute: () => ({ ok: true }),
+    });
+    const bindings = bindTools([tool], { cwd: "/tmp" });
+    const docs = renderToolDocs(bindings.tools);
+    expect(docs).toContain("declare function getStatus(): any;");
+    expect(docs).not.toContain("getStatus(args: any)");
   });
 
   test("tool docs list only the tools actually bound", () => {
@@ -404,6 +493,26 @@ describe("codeActLoop", () => {
       expect(calls).toEqual([{ answer: 42 }]);
     });
 
+    test("bare expressions do not auto-report or stop the run", async () => {
+      const { tool, calls } = makeReportTool();
+      const result = await codeActLoop(
+        {
+          client: new FakeChatClient([
+            completion("```js\nstate.explored = true\nstate.explored\n```"),
+            completion("```js\nreturn { answer: 42 };\n```"),
+          ]),
+          messages: [{ role: "user", content: "go" }],
+          tools: [],
+          maxSteps: 3,
+          cwd: "/tmp",
+        },
+        { reportResult: tool },
+      );
+
+      expect(result.steps).toBe(2);
+      expect(calls).toEqual([{ answer: 42 }]);
+    });
+
     test("autoReport does not call reportResult when a tool was used", async () => {
       const { tool, calls } = makeReportTool();
       await codeActLoop(
@@ -472,7 +581,7 @@ describe("codeActLoop", () => {
       expect(warnings.some((w) => w.includes("reportResult"))).toBe(true);
     });
 
-    test("warns on async IIFEs, function definitions and await calls", async () => {
+    test("warns on async IIFEs and function definitions but allows plain await", async () => {
       const { tool } = makeReportTool();
       const warnings: string[] = [];
       const result = await codeActLoop(
@@ -498,14 +607,12 @@ describe("codeActLoop", () => {
         },
       );
 
-      expect(warnings).toHaveLength(3);
-      for (const w of warnings) {
-        expect(w).toContain("basic, synchronous JS");
-        expect(w).toContain("read({...}); write({...});");
-      }
-      expect(warnings[0]).toContain("async IIFE");
-      expect(warnings[1]).toContain("function definition");
-      expect(warnings[2]).toContain("await call");
+      const wrappingWarnings = warnings.filter((w) =>
+        w.includes("Call tools directly instead of wrapping them"),
+      );
+      expect(wrappingWarnings).toHaveLength(2);
+      expect(wrappingWarnings[0]).toContain("async IIFE");
+      expect(wrappingWarnings[1]).toContain("function definition");
     });
 
     test("block errors are fed back and do not trigger reportFailure", async () => {

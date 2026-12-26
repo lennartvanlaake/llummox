@@ -36,6 +36,16 @@ export function renderScopeDeclaration(
     );
     if (taskNames.length > 0) {
       lines.push(`Available tasks: ${taskNames.join(", ")}`);
+      const tasks = (store.getRoot().tasks ?? {}) as Record<string, TaskRecord>;
+      for (const name of taskNames) {
+        const output = tasks[name]?.output;
+        const typeInfo = output == null
+          ? "no output yet"
+          : output && typeof output === "object"
+            ? describeObjectType(output as Record<string, unknown>)
+            : typeof output;
+        lines.push(`  tasks.${name}.output: ${typeInfo}`);
+      }
     }
     const rootKeys = Object.keys(store.getRoot()).filter((k) => k !== "tasks");
     if (rootKeys.length > 0) {

@@ -53,6 +53,8 @@ export type TaskConfig = {
   projectId?: string;
   /** Label used for workspace.tasks.{label}. Defaults to the task's projectId or "task". */
   taskLabel?: string;
+  /** Workspace paths the decomposer should pay particular attention to when planning. Decomposer-only; workers never see this. */
+  importantDataHint?: Array<{ path: string; note: string }>;
   /** Shared workspace store for cross-task data. */
   workspace?: WorkspaceStore;
   worker?: AgentOptions;

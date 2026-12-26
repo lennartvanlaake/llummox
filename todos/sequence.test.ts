@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import * as crud from "./crud";
 import { setupDatabase } from "./db";
 import { runSequence, type RunSequenceOptions } from "./sequence.runner";
-import type { TaskOutput, TaskSpec } from "./task/run";
+import type { TaskConfig, TaskOutput, TaskSpec } from "./task/run";
+import { renderImportantDataHint } from "./task/phases/plan";
 
 function fakeRunner(results: Partial<TaskOutput>[] = []) {
   let i = 0;
@@ -216,10 +217,10 @@ describe("runSequence", () => {
 
   it("keys preflight data by step label, not preset label", async () => {
     const runner = fakeRunner();
-    let seenPrompt = "";
+    let seenHint = "";
     const runWithCapture = mock<(spec: TaskSpec) => Promise<TaskOutput>>(
       async (spec) => {
-        seenPrompt = spec.prompt;
+        seenHint = JSON.stringify(spec.importantDataHint ?? []);
         return {
           taskId: spec.prompt ?? "task",
           data: {},
@@ -245,8 +246,49 @@ describe("runSequence", () => {
       },
     });
 
-    expect(seenPrompt).toContain('preflight.targetResearch');
-    expect(seenPrompt).not.toContain('preflight.different-preset-label');
+    expect(seenHint).toContain('workspace.preflight.targetResearch');
+    expect(seenHint).not.toContain('different-preset-label');
+  });
+
+  it("renders important data hints as path and reason pairs", () => {
+    const rendered = renderImportantDataHint([
+      { path: "workspace.preflight.research", note: "Preflight survey for this step." },
+      { path: "workspace.tasks.target.output", note: "Prior task result." },
+    ]);
+
+    expect(rendered).toContain("these paths are particularly important for planning");
+    expect(rendered).toContain("workspace.preflight.research: Preflight survey for this step.");
+    expect(rendered).toContain("workspace.tasks.target.output: Prior task result.");
+    expect(renderImportantDataHint(undefined)).toBe("");
+  });
+
+  it("keeps preset hints when the step has no preflight, and stays empty when none are defined", async () => {
+    const seen: Array<TaskConfig["importantDataHint"]> = [];
+    await runSequence({
+      projectName: "no-preflight-test",
+      runner: mock(async (spec: TaskSpec) => {
+        seen.push(spec.importantDataHint);
+        return {
+          taskId: spec.prompt, data: {}, checks: [], checksSucceeded: true,
+          blocked: false, validation: null,
+        };
+      }),
+      tasks: {
+        build: { preset: { schema: "type S = {}" }, prompt: "BUILD" },
+        deploy: {
+          preset: {
+            schema: "type S = {}",
+            importantDataHint: [{ path: "workspace.tasks.build.output", note: "Build result." }],
+          },
+          prompt: "DEPLOY",
+        },
+      },
+    });
+
+    expect(seen[0]).toBeUndefined();
+    expect(seen[1]).toEqual([
+      { path: "workspace.tasks.build.output", note: "Build result." },
+    ]);
   });
 
   it("injects only the current step's preflight, not other steps' surveys", async () => {

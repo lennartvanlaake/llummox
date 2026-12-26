@@ -7,7 +7,7 @@ import type {
   CodeExecutionResult,
 } from "../core/types";
 import { bindTools } from "./bindings";
-import { extractCodeBlocks, injectToolDocs, renderObservation } from "./code";
+import { extractCodeBlocks, formatValue, injectToolDocs, renderObservation } from "./code";
 import { renderToolDocs } from "./docs";
 import { createRepl } from "./repl";
 import type { CodeActHooks, CodeActLoopOptions } from "./types";
@@ -37,6 +37,9 @@ const defaultHooks: CodeActHooks = {
   onCodeEnd: (result) => {
     if (result.error) {
       logger.error(`[code] ${result.error}`);
+    } else if (result.value !== undefined) {
+      const text = formatValue(result.value);
+      logger.info(`[data] ${text.length > 2000 ? `${text.slice(0, 2000)}… [truncated]` : text}`);
     }
     if (result.warnings?.length) {
       for (const w of result.warnings) {
@@ -81,19 +84,16 @@ export async function codeActLoop(
       /\bfunction\s+[A-Za-z_$][\w$]*\s*\(/.test(code) ||
       /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(code) ||
       /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*async\s+function\b/.test(code);
-    const awaitCall = /\bawait\b/.test(code);
-    if (asyncIife || functionDef || awaitCall) {
+    if (asyncIife || functionDef) {
       const found = [
         asyncIife && "an async IIFE",
         functionDef && "a function definition",
-        awaitCall && "an await call",
       ]
         .filter(Boolean)
         .join(", ");
       ctx.warn(
-        `Detected ${found}. Write basic, synchronous JS instead: ` +
-          `call tools directly, e.g. read({...}); write({...}); ` +
-          `with no await, async wrappers, or helper functions.`,
+        `Detected ${found}. Call tools directly instead of wrapping them, ` +
+          `e.g. read({...}); write({...});. Plain await is supported.`,
       );
     }
     return next();
@@ -154,6 +154,33 @@ export async function codeActLoop(
     return next();
   };
 
+  // Engine-default block middleware: warn when a block only inspects its own
+  // JS state — it neither calls a tool nor reads task/workspace data, so the
+  // observation cannot contain new information.
+  const warnNoDataOrTool: BlockMiddleware = async (ctx, next) => {
+    const code = ctx.block.code;
+    const toolNames = Object.keys(bindings.direct).filter(
+      (name) => typeof bindings.direct[name] === "function",
+    );
+    const toolCall = toolNames.some((name) =>
+      new RegExp(`\\b${name}\\s*\\(`).test(code),
+    ) || /\btools\.[A-Za-z_$][\w$]*\s*\(/.test(code);
+    const dataAccess =
+      /\bworkspace\b/.test(code) ||
+      /\bdata\b/.test(code) ||
+      /\bstate\b/.test(code) ||
+      Object.keys(options.globals ?? {}).some((name) =>
+        new RegExp(`\\b${name}\\b`).test(code),
+      );
+    if (!toolCall && !dataAccess && !/^\s*return\b/m.test(code)) {
+      ctx.warn(
+        "This block has neither a tool call nor a data access. " +
+          "Call a tool (e.g. read({...})) or read task data (e.g. workspace.<path>, data.<key>) to make progress.",
+      );
+    }
+    return next();
+  };
+
   // Engine-default block middleware: if the block returns a concrete value
   // and made no tool calls, treat it as a reportResult — stop the run.
   const autoReport: BlockMiddleware = async (ctx, next) => {
@@ -165,9 +192,11 @@ export async function codeActLoop(
       (e) => e.type === "tool",
     ).length;
 
+    const isExploration = !/^\s*return\b/m.test(ctx.block.code);
     if (
       !result.error &&
       result.value !== undefined &&
+      !isExploration &&
       toolEntriesAfter === toolEntriesBefore
     ) {
       const name = options.reportResult?.jsName ?? options.reportResult?.name;
@@ -205,6 +234,7 @@ export async function codeActLoop(
   const blockMiddlewares = [
     warnComplexJs,
     warnReturn,
+    warnNoDataOrTool,
     blockRepetition,
     autoReport,
     ...(middlewareSet?.blockMiddlewares ?? []),
@@ -246,6 +276,9 @@ export async function codeActLoop(
   const messages = context.messages;
 
   for (let step = 0; step < context.maxSteps; step++) {
+    while (messages.at(-1)?.role === "assistant") {
+      messages.pop();
+    }
     const response = await context.client.chat(
       injectToolDocs(messages, docs),
       {
@@ -308,6 +341,13 @@ export async function codeActLoop(
           finishReason: "stop",
         };
       }
+    } else {
+      messages.push({
+        role: "user",
+        content:
+          "<observation>No code block found. Nothing was executed. " +
+          "Call tools from a ```js code block.</observation>",
+      });
     }
 
     try {

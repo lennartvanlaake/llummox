@@ -2,7 +2,7 @@ import { createProject, getCompletedSteps, listProjects } from "./crud";
 import { runProject } from "./project.runner";
 import type { ProjectContext } from "./project.runner";
 import { logger } from "../shared/utils";
-import type { TaskOutput, TaskSpec } from "./task/run";
+import type { TaskConfig, TaskOutput, TaskSpec } from "./task/run";
 import type { WorkspaceStore } from "../shared/agent/workspace/store";
 
 export type TaskPreset = Omit<TaskSpec, "prompt" | "input"> & { label?: string };
@@ -77,16 +77,21 @@ async function* yieldStep(
         }
       : entry.input;
 
-    // Automatically inject a note about where preflight data lives
-    const preflightNote = hasPreflight
-      ? `\n\nPreflight data for step "${label}" is already computed and available ` +
-        `in TASK INPUT under "preflight.${preflightKey}". ` +
-        `Do NOT create subtasks to extract, summarize, or compute preflight data.`
-      : "";
+    const importantDataHint: TaskConfig["importantDataHint"] = [
+      ...(entry.preset.importantDataHint ?? []),
+      ...(hasPreflight
+        ? [{
+            path: `workspace.preflight.${preflightKey}`,
+            note: `Preflight survey for this step; it is also in TASK INPUT under "preflight.${preflightKey}". Do not create subtasks to extract, summarize, or recompute it.`,
+          }]
+        : []),
+    ];
 
     const output = yield ({
       ...entry.preset,
-      prompt: prompt + preflightNote,
+      taskLabel: entry.preset.taskLabel ?? entry.preset.label ?? label,
+      prompt,
+      importantDataHint: importantDataHint.length ? importantDataHint : undefined,
       input,
     });
 
@@ -120,6 +125,7 @@ async function* yieldCycle(
     for (const sub of cycle) {
       const output = yield ({
         ...sub.preset,
+        taskLabel: sub.preset.taskLabel ?? sub.preset.label ?? label,
         prompt: sub.prompt,
         input: sub.input,
       });

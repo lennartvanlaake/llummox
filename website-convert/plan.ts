@@ -54,10 +54,10 @@ Your job is to get the information needed to plan this project.
 The website is downloaded to ${state.originDir}.
 
 Use the preflight survey to gauge the site's scale and structure before planning subtasks.
-Target the key files it mentions.
+Target the key files it mentions. Workers will read those files later; you only plan their work.
 
-EXCLUSIVELY look at files in this tree; assume it is complete. Ignore css, links and js for now.
-Produce a layout, structure and page inventory suitable for the result schema.`,
+The preflight tree is your file inventory — treat it as complete and do NOT try to read the files yourself. Ignore css, links and js for now.
+Plan subtasks that will produce a layout, structure and page inventory suitable for the result schema.`,
         input: { originDir: state.originDir },
         preflight: researchPreflight,
       },

@@ -24,6 +24,18 @@ describe("renderScopeDeclaration", () => {
     expect(result).toContain("full (read-only)");
     expect(result).toContain("Available tasks: research, build");
     expect(result).toContain("Project data keys: originDir, version");
+    expect(result).toContain("tasks.research.output: no output yet");
+    expect(result).toContain("tasks.build.output: no output yet");
+  });
+
+  test("full access scope describes available task outputs", () => {
+    const store = new WorkspaceStore();
+    store.initTask("research");
+    store.setTaskOutput("research", { pages: [] });
+
+    const result = renderScopeDeclaration(store, ".");
+    expect(result).toContain("tasks.research.output:");
+    expect(result).toContain("pages: unknown[]");
   });
 
   test("array scope lists each path", () => {

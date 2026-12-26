@@ -42,7 +42,8 @@ export function renderToolDocs(
     `- Available tools: ${tools.map((tool) => `\`${tool.jsName}\``).join(", ") || "(none)"}. Only these names are callable.`,
     "",
     "ONLY the globals declared below and the tools listed above are available.",
-    "There are no other objects, variables, functions, windows, or modules.",
+    "This is a plain JavaScript sandbox: neither Node.js nor browser/Window APIs",
+    "are available. No fs, process, require, Buffer, URL, fetch, timers, or DOM.",
     "Do not assume any built-ins beyond plain JavaScript primitives.",
     "",
   ];
@@ -64,6 +65,7 @@ export function renderToolDocs(
       "```js",
       "workspace.<path>",
       "```",
+      "Use it only to inspect data already loaded into the task, or to copy a data path into a subtask input. It can not read files or access the filesystem.",
       "",
     );
   }
@@ -130,6 +132,7 @@ function paramDescriptions(schema: TSchema | object): [string, string][] {
 
 function renderParams(schema: TSchema | object): string {
   const json = toJsonSchema(schema) as JsonSchema;
+  if (json.type === "null") return "";
   const properties = json.properties;
   if (!properties || typeof properties !== "object") {
     return "args: any";

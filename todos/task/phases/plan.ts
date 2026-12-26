@@ -14,6 +14,7 @@ import {
   reopenPendingSubtasks,
   updateTask,
 } from "../../crud";
+import { renderScopeDeclaration } from "../../../shared/agent/workspace/injector";
 import { renderDecomposerTools } from "../../tools";
 import type { ResolvedTaskConfig } from "../config";
 import type { SubtasksRow, TasksRow } from "../../types";
@@ -55,10 +56,20 @@ const PlanReviewSchema = Type.Object({
 
 const maxReviewLoops = 5;
 
-const decomposerSystemPrompt = `You are a decomposer. Split one task into small, ordered subtasks.
+const decomposerSystemPrompt = `You are a planner. Split one task into small, ordered subtasks.
 Write JavaScript code blocks that call the provided tools (createSubtask, updateProposedSubtask, etc.) to build the plan. Do not do the work yourself.
-The full workspace is available as the JavaScript global \`workspace\`. Explore it in code to find data paths for subtask inputs.
+You do NOT read files and have NO filesystem tools: no fs, no read, no search. Workers do the reading later. Your only inputs are the TASK INPUT text and the read-only \`workspace\` data object. Decide what workers should investigate and describe it in subtask descriptions. Use \`workspace\` only to copy data paths into subtask inputs — do not hunt for APIs or try to read file contents.
 Every subtask needs a concrete description, kind, input object literal string, matching TS input declaration, and TS result schema.`;
+
+export function renderImportantDataHint(
+  hints: ResolvedTaskConfig["importantDataHint"],
+): string {
+  if (!hints?.length) return "";
+  const entries = hints
+    .map((hint) => `  - ${hint.path}: ${hint.note}`)
+    .join("\n");
+  return `\nThe whole workspace is available, but these paths are particularly important for planning:\n${entries}`;
+}
 
 function mechanicalIssues(
   taskId: string,
@@ -261,8 +272,8 @@ async function runDecomposer(
     client: config.client,
     cwd: config.decomposer?.cwd ?? config.cwd,
     tools: Object.values(tools),
-    systemPrompt: `${decomposerSystemPrompt} ${config.decomposer?.systemPromptAppend ?? ""}`,
-    maxSteps: config.decomposer?.maxSteps ?? 12,
+    systemPrompt: `${decomposerSystemPrompt} ${renderImportantDataHint(config.importantDataHint)} ${config.decomposer?.systemPromptAppend ?? ""}`,
+    maxSteps: config.decomposer?.maxSteps ?? 30,
     temperature: config.decomposer?.temperature,
     maxTokens: config.decomposer?.maxTokens,
     workspace: config.workspace?.getRoot(),
@@ -274,6 +285,9 @@ async function runDecomposer(
 }
 
 function initialPlanPrompt(task: TasksRow, config: ResolvedTaskConfig) {
+  const workspace = config.workspace
+    ? renderScopeDeclaration(config.workspace, ".")
+    : "No workspace is available for this task. Pass literal values in subtask inputs.";
   return `TASK GOAL: ${task.prompt}
 TASK INPUT: ${json(task.data, 12000)}
 RESULT SCHEMA:
@@ -291,10 +305,12 @@ For every subtask:
   "\${workspace.tasks.research.output.pages}". Use '{}' if none.
 - inputSchema: a TS declaration string for the worker's data, e.g.
   'declare const data: { pages: string[] }'. Its keys must match input.
-You have full read-only workspace access via the JS global \`workspace\`.
-Explore it in code before writing references. References resolve at worker
-runtime, so you may reference outputs of earlier subtasks that have not run yet.
-Call finishPlanning() when the plan is complete. Do not do the work yourself.`;
+${workspace}
+${config.workspace ? `The JS global \`workspace\` is available for read-only exploration. Inspect any preflight data first, then build the plan with createSubtask calls. Do not send bare expressions as answers.` : "Do not reference \`workspace\`; it is not available."}
+References resolve at worker runtime, so you may reference outputs of earlier
+subtasks that have not run yet. All task input you need is included above.
+Once all subtasks are created, call finishPlanning() immediately without
+re-checking the plan. Do not do the work yourself.`;
 }
 
 export async function planInitialTask(task: TasksRow, config: ResolvedTaskConfig) {
