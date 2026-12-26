@@ -71,7 +71,10 @@ async function* yieldStep(
     const preflightKey = label;
     const hasPreflight = preflight && preflightKey in preflight;
     const input = hasPreflight
-      ? { ...entry.input, preflight: { [preflightKey]: preflight[preflightKey] } }
+      ? {
+          ...(entry.input as object | undefined),
+          preflight: { [preflightKey]: preflight[preflightKey] },
+        }
       : entry.input;
 
     // Automatically inject a note about where preflight data lives

@@ -52,11 +52,10 @@ export function createMiddlewareHistory(): MiddlewareHistory {
       let count = 0;
       for (let i = entries.length - 1; i >= 0; i--) {
         const e = entries[i];
-        if (e.type === "tool" && e.name === name) {
-          count++;
-        } else {
+        if (!e || e.type !== "tool" || e.name !== name) {
           break;
         }
+        count++;
       }
       return count;
     },
@@ -158,7 +157,9 @@ export async function runBlockMiddlewares(
   };
 
   // Build chain from right to left
-  const chain = middlewares.reduceRight(
+  const chain: () => Promise<CodeExecutionResult> = middlewares.reduceRight<
+    () => Promise<CodeExecutionResult>
+  >(
     (next, middleware) => async () => middleware(ctx, next),
     execute,
   );
@@ -210,10 +211,11 @@ export async function runToolMiddlewares(
     },
   };
 
-  const chain = middlewares.reduceRight(
+  type Chain = (modifiedArgs?: unknown) => Promise<ToolOutput>;
+  const chain: Chain = middlewares.reduceRight<Chain>(
     (next, middleware) => async (modifiedArgs?: unknown) =>
       middleware(ctx, () => next(modifiedArgs)),
-    (modifiedArgs?: unknown) => execute(),
+    (_modifiedArgs?: unknown) => execute(),
   );
 
   if (blocked) {
